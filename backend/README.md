@@ -93,6 +93,19 @@ from `backend/.env`.
 | `GET` | `/settings` | All shop settings groups with defaults for unsaved groups (any signed-in user). |
 | `GET` | `/settings/{group}` | One settings group (any signed-in user). |
 | `PUT` | `/settings/{group}` | Replace one settings group (admin permission, owner only). |
+| `GET` | `/catalogue/products` | List or search products by name or salt (any signed-in user). `search`, `include_inactive`. |
+| `GET` | `/catalogue/products/duplicate-check?name=` | Similar active products, to warn before saving (any signed-in user). |
+| `GET` | `/catalogue/products/{id}` | One product with salts and pack units (any signed-in user). |
+| `POST` | `/catalogue/products` | Create a product with salts and pack units (catalogue permission). |
+| `PATCH` | `/catalogue/products/{id}` | Edit a product, deactivate or replace its salts (catalogue permission). |
+| `POST` | `/catalogue/products/{id}/pack-units` | Add a pack unit with factor and optional unique barcode (catalogue permission). |
+| `PATCH`/`DELETE` | `/catalogue/pack-units/{id}` | Edit or remove a pack unit (catalogue permission). |
+| `GET` | `/catalogue/barcode/{barcode}` | Find the product and pack for a barcode (any signed-in user). |
+| `GET`/`POST`/`PATCH` | `/catalogue/manufacturers`, `/catalogue/salts` | Master lists. Reads for any signed-in user, writes need catalogue permission. |
+| `GET` | `/catalogue/tax-rates` | Dated GST rate table (any signed-in user). |
+| `POST`/`PATCH` | `/catalogue/tax-rates[/{id}]` | Add or end-date a GST rate (owner only). |
+| `GET` | `/catalogue/number-series` | Document number series per financial year (any signed-in user). |
+| `POST`/`PATCH` | `/catalogue/number-series[/{id}]` | Add or edit a number series (owner only). `next_number` only moves forward. |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -123,6 +136,25 @@ them, and every change writes an audit entry with field names only.
 | `printers` | Invoice, report and label printer names |
 | `backup_targets` | Local, USB and cloud backup folders |
 
+## Catalogue
+
+- `product` stores the brand, type (`medicine` or `other`), manufacturer, base
+  unit, HSN code, schedule and GST rate in basis points (12% = 1200).
+- Medicines need a schedule (`OTC`, `H`, `H1` or `X`), an HSN code of 4 to 8
+  digits and at least one salt with strength. Other goods cannot have a
+  schedule or salts.
+- `pack_unit` holds pack names (`strip`, `box`), a positive factor in base
+  units and an optional barcode that is unique across all packs.
+- `tax_rate` stores dated GST rates. A product rate must be active in this
+  table today. Periods for the same rate cannot overlap. The rate value and
+  start date never change; only the name and end date do.
+- `number_series` stores a prefix, width and next number per document type
+  and financial year (1 April to 31 March). The next number only moves
+  forward.
+- New permission `catalogue.manage` is granted to Owner, Manager, Pharmacist
+  and Inventory. Cashier can read the catalogue but not edit it. Tax rates and
+  number series are owner only.
+
 ## Audit log
 
 - Every security action writes an entry to `audit_log` in the same transaction:
@@ -145,7 +177,7 @@ them, and every change writes an audit entry with field names only.
 | `app/common/` | Shared helpers: money in paise, UTC clock, UUIDv7 keys, password hashing, session tokens, request ID |
 | `app/domain/` | Business rules: FEFO, GST split, stock ledger, permissions |
 | `app/db/` | Engine, key file, declarative base, models (`models.py`), UTC datetime type and migration runner |
-| `app/domain/` | Business rules: permissions catalog, auth and sessions, shop settings |
+| `app/domain/` | Business rules: permissions catalog, auth and sessions, shop settings, catalogue, tax rates, number series |
 | `app/jobs/` | Backup, alerts, integrity check |
 | `app/audit/` | Hash-chained audit log writer, chain check and actions |
 | `migrations/` | Alembic environment and forward-only version scripts |

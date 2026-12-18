@@ -11,11 +11,14 @@ from sqlalchemy.orm import Session
 
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
+from app.api.catalogue import router as catalogue_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.number_series import router as number_series_router
 from app.api.roles import router as roles_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.tax_rates import router as tax_rates_router
 from app.api.users import router as users_router
 from app.common.request_id import RequestIdMiddleware
 from app.config import Settings, get_settings
@@ -64,6 +67,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(roles_router)
     app.include_router(audit_router)
     app.include_router(settings_router)
+    app.include_router(catalogue_router)
+    app.include_router(tax_rates_router)
+    app.include_router(number_series_router)
     return app
 
 

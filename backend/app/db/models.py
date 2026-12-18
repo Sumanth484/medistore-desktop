@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.clock import utc_now
@@ -110,4 +120,130 @@ class Setting(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class Manufacturer(Base):
+    __tablename__ = "manufacturer"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class Salt(Base):
+    __tablename__ = "salt"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class TaxRate(Base):
+    __tablename__ = "tax_rate"
+    __table_args__ = (
+        CheckConstraint("rate_basis_points >= 0 AND rate_basis_points <= 10000", name="rate_range"),
+        UniqueConstraint(
+            "rate_basis_points",
+            "effective_from",
+            name="uq_tax_rate_rate_effective_from",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    rate_basis_points: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class Product(Base):
+    __tablename__ = "product"
+    __table_args__ = (
+        CheckConstraint(
+            "gst_rate_basis_points >= 0 AND gst_rate_basis_points <= 10000",
+            name="gst_rate_range",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    product_type: Mapped[str] = mapped_column(String(20), nullable=False, default="medicine")
+    manufacturer_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("manufacturer.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    base_unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    hsn_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    schedule: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    gst_rate_basis_points: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class ProductComposition(Base):
+    __tablename__ = "product_composition"
+
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="CASCADE"), primary_key=True
+    )
+    salt_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("salt.id", ondelete="RESTRICT"), primary_key=True
+    )
+    strength: Mapped[str] = mapped_column(String(40), nullable=False)
+
+
+class PackUnit(Base):
+    __tablename__ = "pack_unit"
+    __table_args__ = (CheckConstraint("factor > 0", name="factor_positive"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(30), nullable=False)
+    factor: Mapped[int] = mapped_column(Integer, nullable=False)
+    barcode: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class NumberSeries(Base):
+    __tablename__ = "number_series"
+    __table_args__ = (
+        CheckConstraint("next_number >= 1", name="next_number_positive"),
+        CheckConstraint("width >= 1 AND width <= 10", name="width_range"),
+        UniqueConstraint(
+            "doc_type", "financial_year", name="uq_number_series_doc_type_financial_year"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    doc_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    financial_year: Mapped[str] = mapped_column(String(7), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    next_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    width: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
     )

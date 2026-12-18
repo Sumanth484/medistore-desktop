@@ -14,6 +14,7 @@ PERM_CANCEL_OR_REFUND = "sales.cancel_or_refund"
 PERM_POST_PURCHASES = "purchases.post"
 PERM_ADJUST_STOCK = "stock.adjust"
 PERM_VIEW_COST_AND_PROFIT = "reports.view_cost_and_profit"
+PERM_MANAGE_CATALOGUE = "catalogue.manage"
 PERM_ADMINISTER = "admin.users_licence_restore"
 
 OWNER_ROLE = "Owner"
@@ -26,6 +27,7 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
     (PERM_POST_PURCHASES, "Post purchases", "Post purchase invoices and inward stock"),
     (PERM_ADJUST_STOCK, "Adjust stock", "Post stock adjustments and count differences"),
     (PERM_VIEW_COST_AND_PROFIT, "See cost and profit", "View cost, margin and profit reports"),
+    (PERM_MANAGE_CATALOGUE, "Manage catalogue", "Create and edit products, salts and pack units"),
     (PERM_ADMINISTER, "Administer system", "Manage users, licence and restore"),
 )
 
@@ -46,12 +48,15 @@ DEFAULT_ROLES: dict[str, tuple[str, frozenset[str]]] = {
                 PERM_POST_PURCHASES,
                 PERM_ADJUST_STOCK,
                 PERM_VIEW_COST_AND_PROFIT,
+                PERM_MANAGE_CATALOGUE,
             }
         ),
     ),
     "Pharmacist": (
         "Billing and dispensing",
-        frozenset({PERM_BILL_SALES, PERM_SELL_SCHEDULED, PERM_CANCEL_OR_REFUND}),
+        frozenset(
+            {PERM_BILL_SALES, PERM_SELL_SCHEDULED, PERM_CANCEL_OR_REFUND, PERM_MANAGE_CATALOGUE}
+        ),
     ),
     "Cashier": (
         "Counter billing",
@@ -59,16 +64,18 @@ DEFAULT_ROLES: dict[str, tuple[str, frozenset[str]]] = {
     ),
     "Inventory": (
         "Purchasing and stock inward",
-        frozenset({PERM_POST_PURCHASES}),
+        frozenset({PERM_POST_PURCHASES, PERM_MANAGE_CATALOGUE}),
     ),
 }
 
 
 def seed_default_roles(session: Session) -> None:
     """Insert missing permissions and default roles. Safe to call on every start."""
+    new_codes: set[str] = set()
     for code, name, description in PERMISSION_CATALOG:
         if session.get(Permission, code) is None:
             session.add(Permission(code=code, name=name, description=description))
+            new_codes.add(code)
     for role_name, (description, codes) in DEFAULT_ROLES.items():
         existing = session.scalar(select(Role).where(Role.name == role_name))
         if existing is None:
@@ -77,4 +84,8 @@ def seed_default_roles(session: Session) -> None:
             session.flush()
             for code in sorted(codes):
                 session.add(RolePermission(role_id=role.id, permission_code=code))
+        else:
+            for code in sorted(codes & new_codes):
+                if session.get(RolePermission, (existing.id, code)) is None:
+                    session.add(RolePermission(role_id=existing.id, permission_code=code))
     session.commit()

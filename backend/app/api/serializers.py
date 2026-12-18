@@ -2,10 +2,33 @@
 
 from __future__ import annotations
 
+import uuid
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.catalogue_schemas import (
+    DuplicateProductOut,
+    ManufacturerOut,
+    NumberSeriesOut,
+    PackUnitOut,
+    ProductOut,
+    ProductSaltOut,
+    SaltOut,
+    TaxRateOut,
+)
 from app.api.schemas import AuditEntryOut, RoleOut, UserInfo, UserOut
-from app.db.models import AuditLog, User
+from app.db.models import (
+    AuditLog,
+    Manufacturer,
+    NumberSeries,
+    PackUnit,
+    Product,
+    ProductComposition,
+    Salt,
+    TaxRate,
+    User,
+)
 from app.domain.auth import AuthContext, RolePermissions, role_name_for
 
 
@@ -60,3 +83,130 @@ def audit_entry_out(entry: AuditLog) -> AuditEntryOut:
         prev_hash=entry.prev_hash,
         entry_hash=entry.entry_hash,
     )
+
+
+def manufacturer_out(manufacturer: Manufacturer) -> ManufacturerOut:
+    return ManufacturerOut(
+        id=manufacturer.id, name=manufacturer.name, is_active=manufacturer.is_active
+    )
+
+
+def salt_out(salt: Salt) -> SaltOut:
+    return SaltOut(id=salt.id, name=salt.name, is_active=salt.is_active)
+
+
+def pack_unit_out(pack: PackUnit) -> PackUnitOut:
+    return PackUnitOut(
+        id=pack.id,
+        product_id=pack.product_id,
+        name=pack.name,
+        factor=pack.factor,
+        barcode=pack.barcode,
+    )
+
+
+def tax_rate_out(rate: TaxRate) -> TaxRateOut:
+    return TaxRateOut(
+        id=rate.id,
+        name=rate.name,
+        rate_basis_points=rate.rate_basis_points,
+        effective_from=rate.effective_from,
+        effective_to=rate.effective_to,
+    )
+
+
+def number_series_out(series: NumberSeries) -> NumberSeriesOut:
+    return NumberSeriesOut(
+        id=series.id,
+        doc_type=series.doc_type,
+        financial_year=series.financial_year,
+        prefix=series.prefix,
+        next_number=series.next_number,
+        width=series.width,
+    )
+
+
+def _manufacturer_names(session: Session, manufacturer_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    if not manufacturer_ids:
+        return {}
+    rows = session.scalars(select(Manufacturer).where(Manufacturer.id.in_(manufacturer_ids))).all()
+    return {row.id: row.name for row in rows}
+
+
+def products_out(session: Session, products: list[Product]) -> list[ProductOut]:
+    """Build product responses for a list without one query per product."""
+    if not products:
+        return []
+    product_ids = [product.id for product in products]
+    salts_by_product: dict[uuid.UUID, list[ProductSaltOut]] = {
+        product_id: [] for product_id in product_ids
+    }
+    composition_rows = session.execute(
+        select(ProductComposition, Salt.name)
+        .join(Salt, ProductComposition.salt_id == Salt.id)
+        .where(ProductComposition.product_id.in_(product_ids))
+        .order_by(Salt.name)
+    ).all()
+    for composition, salt_name in composition_rows:
+        salts_by_product[composition.product_id].append(
+            ProductSaltOut(
+                salt_id=composition.salt_id,
+                salt_name=salt_name,
+                strength=composition.strength,
+            )
+        )
+    packs_by_product: dict[uuid.UUID, list[PackUnitOut]] = {
+        product_id: [] for product_id in product_ids
+    }
+    packs = session.scalars(
+        select(PackUnit)
+        .where(PackUnit.product_id.in_(product_ids))
+        .order_by(PackUnit.factor.desc(), PackUnit.name)
+    ).all()
+    for pack in packs:
+        packs_by_product[pack.product_id].append(pack_unit_out(pack))
+    manufacturer_ids = {
+        product.manufacturer_id for product in products if product.manufacturer_id is not None
+    }
+    names = _manufacturer_names(session, manufacturer_ids)
+    return [
+        ProductOut(
+            id=product.id,
+            name=product.name,
+            product_type=product.product_type,
+            manufacturer_id=product.manufacturer_id,
+            manufacturer_name=(
+                names.get(product.manufacturer_id) if product.manufacturer_id is not None else None
+            ),
+            base_unit=product.base_unit,
+            hsn_code=product.hsn_code,
+            schedule=product.schedule,
+            gst_rate_basis_points=product.gst_rate_basis_points,
+            is_active=product.is_active,
+            salts=salts_by_product[product.id],
+            pack_units=packs_by_product[product.id],
+        )
+        for product in products
+    ]
+
+
+def product_out(session: Session, product: Product) -> ProductOut:
+    return products_out(session, [product])[0]
+
+
+def duplicate_products_out(session: Session, products: list[Product]) -> list[DuplicateProductOut]:
+    manufacturer_ids = {
+        product.manufacturer_id for product in products if product.manufacturer_id is not None
+    }
+    names = _manufacturer_names(session, manufacturer_ids)
+    return [
+        DuplicateProductOut(
+            id=product.id,
+            name=product.name,
+            manufacturer_name=(
+                names.get(product.manufacturer_id) if product.manufacturer_id is not None else None
+            ),
+            is_active=product.is_active,
+        )
+        for product in products
+    ]
