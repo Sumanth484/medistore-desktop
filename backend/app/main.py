@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.common.request_id import RequestIdMiddleware
 from app.config import Settings, get_settings
 from app.db.engine import create_db_engine
 from app.db.migrate import upgrade_to_head
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=resolved.app_version,
         lifespan=lifespan,
     )
+    app.add_middleware(RequestIdMiddleware)
     app.include_router(health_router)
     return app
 

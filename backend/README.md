@@ -82,6 +82,7 @@ from `backend/.env`.
 | `app/main.py` | FastAPI app factory (`create_app`) |
 | `app/config.py` | Pydantic settings (`Settings`, `get_settings`) |
 | `app/api/` | Routers (`health.py`) |
+| `app/common/` | Shared helpers: money in paise, UTC clock, UUIDv7 keys, password hashing, session tokens, request ID |
 | `app/domain/` | Business rules: FEFO, GST split, stock ledger, permissions |
 | `app/db/` | Engine, key file, declarative base and migration runner |
 | `app/jobs/` | Backup, alerts, integrity check |
