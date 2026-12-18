@@ -18,6 +18,7 @@ from app.api.number_series import router as number_series_router
 from app.api.roles import router as roles_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.stock import router as stock_router
 from app.api.tax_rates import router as tax_rates_router
 from app.api.users import router as users_router
 from app.common.request_id import RequestIdMiddleware
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(catalogue_router)
     app.include_router(tax_rates_router)
     app.include_router(number_series_router)
+    app.include_router(stock_router)
     return app
 
 

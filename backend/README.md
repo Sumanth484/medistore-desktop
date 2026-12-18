@@ -106,6 +106,11 @@ from `backend/.env`.
 | `POST`/`PATCH` | `/catalogue/tax-rates[/{id}]` | Add or end-date a GST rate (owner only). |
 | `GET` | `/catalogue/number-series` | Document number series per financial year (any signed-in user). |
 | `POST`/`PATCH` | `/catalogue/number-series[/{id}]` | Add or edit a number series (owner only). `next_number` only moves forward. |
+| `GET` | `/stock/batches` | List batches. Filter by `product_id`, `search` and `in_stock_only` (any signed-in user). |
+| `POST` | `/stock/batches` | Create a batch with optional opening stock (catalogue permission; opening stock also needs stock adjust permission). |
+| `GET`/`PATCH` | `/stock/batches/{id}` | Read or edit MRP and purchase rate of a batch (read for any user, edit needs catalogue permission). |
+| `GET` | `/stock/ledger` | Recent ledger rows. Filter by `product_id`, `batch_id` and `limit` (any signed-in user). |
+| `POST` | `/stock/adjustments` | Post a manual stock adjustment with a reason (stock adjust permission). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -154,6 +159,23 @@ them, and every change writes an audit entry with field names only.
 - New permission `catalogue.manage` is granted to Owner, Manager, Pharmacist
   and Inventory. Cashier can read the catalogue but not edit it. Tax rates and
   number series are owner only.
+
+## Stock ledger and batches
+
+- A `batch` is one product from one maker with a batch number, expiry date,
+  MRP (in paise), purchase rate (in paise) and quantity on hand in base units.
+  Batch number and expiry are unique for each product.
+- `stock_ledger` is append-only. Each row stores a signed quantity change in
+  base units, the balance after the change, the movement type, an optional
+  reference and a reason. Rows are never changed or removed.
+- Movement types: `opening`, `purchase`, `sale_return`, `adjustment_in` add
+  stock. `purchase_return`, `sale`, `adjustment_out`, `expiry_writeoff` and
+  `damage` remove stock.
+- Every movement runs in one write transaction with the batch balance update.
+  A movement that would make stock negative is rejected.
+- Manual adjustments need the `stock.adjust` permission and a reason.
+  Creating a batch needs `catalogue.manage`; adding opening stock also needs
+  `stock.adjust`.
 
 ## Audit log
 

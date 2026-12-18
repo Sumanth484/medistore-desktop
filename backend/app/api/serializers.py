@@ -18,14 +18,17 @@ from app.api.catalogue_schemas import (
     TaxRateOut,
 )
 from app.api.schemas import AuditEntryOut, RoleOut, UserInfo, UserOut
+from app.api.stock_schemas import BatchOut, LedgerOut
 from app.db.models import (
     AuditLog,
+    Batch,
     Manufacturer,
     NumberSeries,
     PackUnit,
     Product,
     ProductComposition,
     Salt,
+    StockLedger,
     TaxRate,
     User,
 )
@@ -192,6 +195,65 @@ def products_out(session: Session, products: list[Product]) -> list[ProductOut]:
 
 def product_out(session: Session, product: Product) -> ProductOut:
     return products_out(session, [product])[0]
+
+
+def _product_names(session: Session, product_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    if not product_ids:
+        return {}
+    rows = session.scalars(select(Product).where(Product.id.in_(product_ids))).all()
+    return {row.id: row.name for row in rows}
+
+
+def batches_out(session: Session, batches: list[Batch]) -> list[BatchOut]:
+    names = _product_names(session, {batch.product_id for batch in batches})
+    return [
+        BatchOut(
+            id=batch.id,
+            product_id=batch.product_id,
+            product_name=names.get(batch.product_id, ""),
+            batch_no=batch.batch_no,
+            expiry_date=batch.expiry_date,
+            mrp_paise=batch.mrp_paise,
+            purchase_rate_paise=batch.purchase_rate_paise,
+            qty_on_hand=batch.qty_on_hand,
+        )
+        for batch in batches
+    ]
+
+
+def batch_out(session: Session, batch: Batch) -> BatchOut:
+    return batches_out(session, [batch])[0]
+
+
+def ledger_entries_out(session: Session, entries: list[StockLedger]) -> list[LedgerOut]:
+    names = _product_names(session, {entry.product_id for entry in entries})
+    batch_ids = {entry.batch_id for entry in entries}
+    batch_numbers: dict[uuid.UUID, str] = {}
+    if batch_ids:
+        rows = session.scalars(select(Batch).where(Batch.id.in_(batch_ids))).all()
+        batch_numbers = {row.id: row.batch_no for row in rows}
+    return [
+        LedgerOut(
+            id=entry.id,
+            product_id=entry.product_id,
+            product_name=names.get(entry.product_id, ""),
+            batch_id=entry.batch_id,
+            batch_no=batch_numbers.get(entry.batch_id, ""),
+            movement_type=entry.movement_type,
+            quantity_delta=entry.quantity_delta,
+            balance_after=entry.balance_after,
+            reference_type=entry.reference_type,
+            reference_id=entry.reference_id,
+            reason=entry.reason,
+            created_by=entry.created_by,
+            created_at=entry.created_at,
+        )
+        for entry in entries
+    ]
+
+
+def ledger_entry_out(session: Session, entry: StockLedger) -> LedgerOut:
+    return ledger_entries_out(session, [entry])[0]
 
 
 def duplicate_products_out(session: Session, products: list[Product]) -> list[DuplicateProductOut]:

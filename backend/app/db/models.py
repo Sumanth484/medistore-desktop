@@ -227,6 +227,62 @@ class PackUnit(Base):
     )
 
 
+class Batch(Base):
+    __tablename__ = "batch"
+    __table_args__ = (
+        CheckConstraint("mrp_paise > 0", name="mrp_positive"),
+        CheckConstraint("purchase_rate_paise >= 0", name="purchase_rate_non_negative"),
+        CheckConstraint("qty_on_hand >= 0", name="qty_on_hand_non_negative"),
+        UniqueConstraint(
+            "product_id", "batch_no", "expiry_date", name="uq_batch_product_batch_no_expiry"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    batch_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    expiry_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    mrp_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    purchase_rate_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    qty_on_hand: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class StockLedger(Base):
+    """Append-only stock movements. Rows are never changed or removed."""
+
+    __tablename__ = "stock_ledger"
+    __table_args__ = (
+        CheckConstraint("quantity_delta <> 0", name="quantity_delta_non_zero"),
+        CheckConstraint("balance_after >= 0", name="balance_non_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("batch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    movement_type: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    reference_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, index=True
+    )
+
+
 class NumberSeries(Base):
     __tablename__ = "number_series"
     __table_args__ = (

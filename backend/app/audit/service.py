@@ -47,6 +47,9 @@ ACTION_TAX_RATE_CREATED = "tax_rate.created"
 ACTION_TAX_RATE_UPDATED = "tax_rate.updated"
 ACTION_NUMBER_SERIES_CREATED = "number_series.created"
 ACTION_NUMBER_SERIES_UPDATED = "number_series.updated"
+ACTION_BATCH_CREATED = "batch.created"
+ACTION_BATCH_UPDATED = "batch.updated"
+ACTION_STOCK_ADJUSTED = "stock.adjusted"
 
 
 @dataclass(frozen=True)
