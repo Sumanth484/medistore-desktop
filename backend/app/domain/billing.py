@@ -29,6 +29,7 @@ from app.common.clock import utc_now
 from app.common.security import verify_password
 from app.db.models import (
     Batch,
+    Customer,
     Product,
     RolePermission,
     SaleInvoice,
@@ -37,6 +38,7 @@ from app.db.models import (
     User,
 )
 from app.db.transaction import immediate_transaction
+from app.domain.credit import ENTRY_SALE, customer_balance, post_credit_entry
 from app.domain.errors import InvalidInputError, NotFoundError, PermissionDeniedError
 from app.domain.number_series import current_financial_year, take_next_number
 from app.domain.permissions import PERM_DISCOUNT_ABOVE_LIMIT, PERM_SELL_SCHEDULED
@@ -76,6 +78,7 @@ class PaymentInput:
 class BillDraft:
     sale_date: date
     lines: list[SaleLineInput]
+    customer_id: uuid.UUID | None = None
     customer_name: str | None = None
     customer_phone: str | None = None
     customer_state: str | None = None
@@ -202,6 +205,17 @@ def _clean_draft(draft: BillDraft) -> _DraftText:
         ),
         prescription_ref=_clean_optional(draft.prescription_ref, "Prescription reference", 60),
     )
+
+
+def _resolve_customer(session: Session, customer_id: uuid.UUID | None) -> uuid.UUID | None:
+    if customer_id is None:
+        return None
+    customer = session.get(Customer, customer_id)
+    if customer is None:
+        raise NotFoundError("Customer not found.")
+    if not customer.is_active:
+        raise InvalidInputError("Customer is not active.")
+    return customer.id
 
 
 def _apply_text(invoice: SaleInvoice, text: _DraftText, *, inter_state: bool) -> None:
@@ -423,9 +437,11 @@ def create_held_bill(
             return existing
         inter_state = _is_inter_state(session, text.customer_state)
         prepared = _prepare_lines(session, draft, inter_state=inter_state)
+        customer_id = _resolve_customer(session, draft.customer_id)
         invoice = SaleInvoice(
             request_key=cleaned_key,
             status="held",
+            customer_id=customer_id,
             sale_date=draft.sale_date,
             created_by=actor.user_id if actor is not None else None,
         )
@@ -458,6 +474,7 @@ def update_held_bill(
         invoice = _get_held_bill(session, bill_id)
         inter_state = _is_inter_state(session, text.customer_state)
         prepared = _prepare_lines(session, draft, inter_state=inter_state)
+        invoice.customer_id = _resolve_customer(session, draft.customer_id)
         invoice.sale_date = draft.sale_date
         _apply_text(invoice, text, inter_state=inter_state)
         _apply_totals(invoice, _sum_totals(prepared))
@@ -503,21 +520,15 @@ def list_held_bills(session: Session) -> list[SaleInvoice]:
 # --- Finalisation ------------------------------------------------------------
 
 
-def _validate_payments(
-    payments: list[PaymentInput], total_paise: int
-) -> list[tuple[str, int, str | None]]:
+def _validate_payments(payments: list[PaymentInput]) -> list[tuple[str, int, str | None]]:
     cleaned: list[tuple[str, int, str | None]] = []
-    total = 0
     for payment in payments:
         _check_whole(payment.amount_paise, "Payment amount", minimum=1)
         mode = payment.mode.strip().lower()
         if mode not in PAYMENT_MODES:
             raise InvalidInputError("Payment mode must be cash, card, upi, bank, cheque or other.")
         reference = _clean_optional(payment.reference, "Payment reference", 60)
-        total += payment.amount_paise
         cleaned.append((mode, payment.amount_paise, reference))
-    if total != total_paise:
-        raise InvalidInputError(f"Payments must add up to the bill total of {total_paise} paise.")
     return cleaned
 
 
@@ -573,7 +584,29 @@ def _finalise_invoice(
         and invoice.discount_paise * 10000 > invoice.gross_paise * limit
     ):
         raise InvalidInputError(f"Discount is above the limit of {limit / 100:g}% for this role.")
-    cleaned_payments = _validate_payments(payments, invoice.total_paise)
+    cleaned_payments = _validate_payments(payments)
+    paid_total = sum(amount for _mode, amount, _ref in cleaned_payments)
+    if paid_total > invoice.total_paise:
+        raise InvalidInputError("Payments are more than the bill total.")
+    credit_amount = invoice.total_paise - paid_total
+    credit_customer: Customer | None = None
+    if credit_amount > 0:
+        if invoice.customer_id is None:
+            raise InvalidInputError(
+                "Payments must add up to the bill total. Choose a customer for a credit sale."
+            )
+        credit_customer = session.get(Customer, invoice.customer_id)
+        if credit_customer is None:
+            raise NotFoundError("Customer not found.")
+        if not credit_customer.is_active:
+            raise InvalidInputError("Customer is not active.")
+        balance = customer_balance(session, credit_customer.id)
+        if balance + credit_amount > credit_customer.credit_limit_paise:
+            left = max(credit_customer.credit_limit_paise - balance, 0)
+            raise InvalidInputError(
+                f"Credit sale is more than the credit left for {credit_customer.name}. "
+                f"Credit left: {left} paise."
+            )
     invoice_no = take_next_number(session, SALES_DOC_TYPE, on_date=invoice.sale_date)
     invoice.financial_year = current_financial_year(invoice.sale_date)
     invoice.invoice_no = invoice_no
@@ -601,6 +634,19 @@ def _finalise_invoice(
                 reference=reference,
             )
         )
+    if credit_amount > 0 and credit_customer is not None:
+        post_credit_entry(
+            session,
+            customer_id=credit_customer.id,
+            entry_type=ENTRY_SALE,
+            entry_date=invoice.sale_date,
+            amount_paise=credit_amount,
+            reference_type="sale_invoice",
+            reference_id=str(invoice.id),
+            note=f"Invoice {invoice_no}",
+            actor=actor,
+        )
+    invoice.paid_paise = paid_total
     invoice.status = "finalised"
     invoice.finalised_at = utc_now()
     invoice.finalised_by = actor.user_id if actor is not None else None
@@ -618,6 +664,7 @@ def _finalise_invoice(
         summary=f"Finalised invoice {invoice_no}",
         detail={
             "total_paise": invoice.total_paise,
+            "credit_paise": credit_amount,
             "lines": len(lines),
             "payment_modes": sorted({mode for mode, _amount, _ref in cleaned_payments}),
             "supervisor": supervisor_user.username if supervisor_user is not None else None,
@@ -645,9 +692,11 @@ def create_and_finalise_bill(
             return existing
         inter_state = _is_inter_state(session, text.customer_state)
         prepared = _prepare_lines(session, draft, inter_state=inter_state)
+        customer_id = _resolve_customer(session, draft.customer_id)
         invoice = SaleInvoice(
             request_key=cleaned_key,
             status="held",
+            customer_id=customer_id,
             sale_date=draft.sale_date,
             created_by=actor.user_id if actor is not None else None,
         )

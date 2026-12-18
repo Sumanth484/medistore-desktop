@@ -14,12 +14,16 @@ from app.api.billing_schemas import (
     HeldBillRequest,
     SaleCreateRequest,
     SaleInvoiceOut,
+    SaleReturnCreateRequest,
+    SaleReturnOut,
 )
 from app.api.deps import CurrentUser, DbSession, require_permission
 from app.api.serializers import (
     h1_register_rows_out,
     sale_invoice_out,
     sale_invoices_out,
+    sale_return_out,
+    sale_returns_out,
 )
 from app.common.clock import utc_now
 from app.domain.auth import AuthContext
@@ -38,11 +42,18 @@ from app.domain.billing import (
     list_sale_invoices,
     update_held_bill,
 )
-from app.domain.permissions import PERM_BILL_SALES
+from app.domain.permissions import PERM_BILL_SALES, PERM_CANCEL_OR_REFUND
+from app.domain.returns import (
+    ReturnLineInput,
+    get_sale_return,
+    list_sale_returns,
+    post_sale_return,
+)
 
 router = APIRouter(prefix="/sales", tags=["sales"])
 
 BillUser = Annotated[AuthContext, Depends(require_permission(PERM_BILL_SALES))]
+RefundUser = Annotated[AuthContext, Depends(require_permission(PERM_CANCEL_OR_REFUND))]
 
 
 def _draft(
@@ -61,6 +72,7 @@ def _draft(
             )
             for line in payload.lines
         ],
+        customer_id=payload.customer_id,
         customer_name=payload.customer_name,
         customer_phone=payload.customer_phone,
         customer_state=payload.customer_state,
@@ -179,3 +191,49 @@ def h1_register_endpoint(
     to_date: date | None = None,
 ) -> list[H1RegisterRowOut]:
     return h1_register_rows_out(h1_register(session, from_date=from_date, to_date=to_date))
+
+
+@router.post("/returns", response_model=SaleReturnOut, status_code=status.HTTP_201_CREATED)
+def post_sale_return_endpoint(
+    payload: SaleReturnCreateRequest, user: RefundUser, session: DbSession
+) -> SaleReturnOut:
+    sale_return = post_sale_return(
+        session,
+        request_key=payload.request_key,
+        invoice_id=payload.invoice_id,
+        return_date=payload.return_date or utc_now().date(),
+        reason=payload.reason,
+        refund_mode=payload.refund_mode,
+        refund_reference=payload.refund_reference,
+        lines=[
+            ReturnLineInput(
+                invoice_line_id=line.invoice_line_id,
+                quantity_base=line.quantity_base,
+                restock=line.restock,
+            )
+            for line in payload.lines
+        ],
+        actor=user.actor,
+    )
+    return sale_return_out(session, sale_return)
+
+
+@router.get("/returns", response_model=list[SaleReturnOut])
+def list_sale_returns_endpoint(
+    _user: CurrentUser,
+    session: DbSession,
+    invoice_id: uuid.UUID | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> list[SaleReturnOut]:
+    returns = list_sale_returns(
+        session, invoice_id=invoice_id, from_date=from_date, to_date=to_date
+    )
+    return sale_returns_out(session, returns)
+
+
+@router.get("/returns/{return_id}", response_model=SaleReturnOut)
+def get_sale_return_endpoint(
+    return_id: uuid.UUID, _user: CurrentUser, session: DbSession
+) -> SaleReturnOut:
+    return sale_return_out(session, get_sale_return(session, return_id))

@@ -59,6 +59,10 @@ ACTION_BILL_HELD = "sale.held"
 ACTION_BILL_HELD_UPDATED = "sale.held_updated"
 ACTION_BILL_DISCARDED = "sale.held_discarded"
 ACTION_SALE_FINALISED = "sale.finalised"
+ACTION_SALE_RETURNED = "sale.returned"
+ACTION_CUSTOMER_CREATED = "customer.created"
+ACTION_CUSTOMER_UPDATED = "customer.updated"
+ACTION_CUSTOMER_PAYMENT_RECORDED = "customer_payment.recorded"
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.billing import router as billing_router
 from app.api.catalogue import router as catalogue_router
+from app.api.customers import router as customers_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.api.number_series import router as number_series_router
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(suppliers_router)
     app.include_router(purchases_router)
     app.include_router(billing_router)
+    app.include_router(customers_router)
     return app
 
 

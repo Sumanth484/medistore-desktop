@@ -125,6 +125,14 @@ from `backend/.env`.
 | `PUT`/`DELETE` | `/sales/held-bills/{id}` | Change or discard a held bill (bill permission). |
 | `POST` | `/sales/held-bills/{id}/finalise` | Finalise a held bill with payments and optional supervisor sign-in (bill permission). |
 | `GET` | `/sales/h1-register` | Schedule H1 sales register rows. Filter by `from_date` and `to_date` (any signed-in user). |
+| `POST` | `/sales/returns` | Post a credit note for a finalised sale invoice (cancel or refund permission). Same `request_key` returns the first note. |
+| `GET` | `/sales/returns` | List credit notes. Filter by `invoice_id`, `from_date` and `to_date` (any signed-in user). |
+| `GET` | `/sales/returns/{id}` | One credit note with lines (any signed-in user). |
+| `GET`/`POST` | `/customers` | List or create customers with balance and available credit (write needs bill permission). |
+| `GET`/`PATCH` | `/customers/{id}` | Read or edit a customer, credit limit and active state (write needs bill permission). |
+| `GET`/`POST` | `/customers/{id}/payments` | List or record customer collections (write needs bill permission). |
+| `GET` | `/customers/{id}/ledger` | Customer credit ledger, newest first (any signed-in user). |
+| `GET` | `/customers/ageing` | Customer dues by age bucket. `as_of` date filter (any signed-in user). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -233,7 +241,9 @@ them, and every change writes an audit entry with field names only.
   first bill, so a double click never saves twice. Finalising a finalised bill
   also returns the same invoice.
 - Payments can be split across modes: cash, card, upi, bank, cheque or other.
-  The payment rows must add up to the bill total.
+  For a walk-in sale the payment rows must add up to the bill total. With a
+  customer, a shortfall goes to customer credit if it fits the credit limit.
+  The invoice stores `paid_paise` and `customer_id`.
 - Schedule H, H1 and X lines need the `sales.sell_scheduled` permission, the
   prescriber name and the prescriber registration number. Schedule H1 and X
   also need the patient name (stored as `customer_name`). A Cashier needs
@@ -245,6 +255,44 @@ them, and every change writes an audit entry with field names only.
 - The Schedule H1 register lists finalised H1 lines with patient, prescriber,
   quantity, batch and sale date.
 - Bill reads are open to any signed-in user. Writes need `sales.bill`.
+
+## Returns and credit notes
+
+- A `sale_return` is a credit note against one finalised sale invoice. Every
+  return line points at a line of that invoice and can return up to the
+  quantity still left on the line across all earlier returns.
+- The refund amount uses the original line amounts and tax rate. Partial
+  returns take a proportional share; the last return of a line uses the exact
+  remainder, so all returns of a line add up to the sold amount.
+- Tax split stays with the original invoice: CGST and SGST for a local sale,
+  IGST for an inter-state sale.
+- Each line has `restock`. When true, stock goes back to the batch with ledger
+  type `sale_return`. When false, the goods stay out of sellable stock.
+- A return needs `refund_mode` (cash, card, upi, bank, cheque, other or
+  credit) and a reason. A `credit` refund needs a sale to a customer and
+  reduces the customer due. Credit note numbers come from the `credit_note`
+  number series for the financial year of the return date.
+- Returns need the `sales.cancel_or_refund` permission. Reads are open to any
+  signed-in user.
+
+## Customers and credit
+
+- A `customer` stores a name, a phone number, a credit limit in paise and an
+  active flag. Phone numbers are unique without regard to case. The master
+  holds no health data.
+- A credit sale uses `customer_id` on the bill and pays less than the bill
+  total. The shortfall becomes customer credit. It is rejected when it would
+  go above the credit limit or when the customer is not active.
+- `customer_ledger` is append-only. Each row stores a signed amount in paise:
+  a credit sale adds to the due, a collection or a credit refund reduces it,
+  and `balance_after` keeps the running balance. The balance never goes below
+  zero.
+- Collections are stored in `customer_payment` with the received date, mode,
+  reference and note. A collection cannot be more than the customer dues.
+- Customer ageing uses buckets of 0 to 30, 31 to 60, 61 to 90 and over 90
+  days from the sale date. Collections and credit refunds reduce the oldest
+  unpaid invoice first.
+- Customer reads are open to any signed-in user. Writes need `sales.bill`.
 
 ## Audit log
 

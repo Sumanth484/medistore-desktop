@@ -13,6 +13,8 @@ from app.api.billing_schemas import (
     SaleInvoiceOut,
     SaleLineOut,
     SalePaymentOut,
+    SaleReturnLineOut,
+    SaleReturnOut,
 )
 from app.api.catalogue_schemas import (
     DuplicateProductOut,
@@ -23,6 +25,12 @@ from app.api.catalogue_schemas import (
     ProductSaltOut,
     SaltOut,
     TaxRateOut,
+)
+from app.api.customers_schemas import (
+    CustomerAgeingOut,
+    CustomerLedgerOut,
+    CustomerOut,
+    CustomerPaymentOut,
 )
 from app.api.purchases_schemas import (
     PurchaseInvoiceLineOut,
@@ -38,6 +46,9 @@ from app.api.stock_schemas import BatchOut, LedgerOut
 from app.db.models import (
     AuditLog,
     Batch,
+    Customer,
+    CustomerLedger,
+    CustomerPayment,
     Manufacturer,
     NumberSeries,
     PackUnit,
@@ -50,6 +61,8 @@ from app.db.models import (
     SaleInvoice,
     SaleInvoiceLine,
     SalePayment,
+    SaleReturn,
+    SaleReturnLine,
     Salt,
     StockLedger,
     Supplier,
@@ -59,6 +72,8 @@ from app.db.models import (
 )
 from app.domain.auth import AuthContext, RolePermissions, role_name_for
 from app.domain.billing import H1RegisterRow
+from app.domain.credit import customer_balance
+from app.domain.customers import CustomerAgeing
 from app.domain.purchases import SupplierAgeing
 
 
@@ -505,6 +520,7 @@ def sale_invoices_out(session: Session, invoices: list[SaleInvoice]) -> list[Sal
             financial_year=invoice.financial_year,
             status=invoice.status,
             request_key=invoice.request_key,
+            customer_id=invoice.customer_id,
             sale_date=invoice.sale_date,
             customer_name=invoice.customer_name,
             customer_phone=invoice.customer_phone,
@@ -521,6 +537,7 @@ def sale_invoices_out(session: Session, invoices: list[SaleInvoice]) -> list[Sal
             sgst_paise=invoice.sgst_paise,
             igst_paise=invoice.igst_paise,
             total_paise=invoice.total_paise,
+            paid_paise=invoice.paid_paise,
             supervisor_username=invoice.supervisor_username,
             finalised_at=invoice.finalised_at,
             lines=lines_by_invoice[invoice.id],
@@ -532,6 +549,148 @@ def sale_invoices_out(session: Session, invoices: list[SaleInvoice]) -> list[Sal
 
 def sale_invoice_out(session: Session, invoice: SaleInvoice) -> SaleInvoiceOut:
     return sale_invoices_out(session, [invoice])[0]
+
+
+def customers_out(session: Session, customers: list[Customer]) -> list[CustomerOut]:
+    rows: list[CustomerOut] = []
+    for customer in customers:
+        balance = customer_balance(session, customer.id)
+        rows.append(
+            CustomerOut(
+                id=customer.id,
+                name=customer.name,
+                phone=customer.phone,
+                credit_limit_paise=customer.credit_limit_paise,
+                balance_paise=balance,
+                available_credit_paise=max(customer.credit_limit_paise - balance, 0),
+                is_active=customer.is_active,
+            )
+        )
+    return rows
+
+
+def customer_out(session: Session, customer: Customer) -> CustomerOut:
+    return customers_out(session, [customer])[0]
+
+
+def customer_payment_out(payment: CustomerPayment) -> CustomerPaymentOut:
+    return CustomerPaymentOut(
+        id=payment.id,
+        customer_id=payment.customer_id,
+        amount_paise=payment.amount_paise,
+        received_on=payment.received_on,
+        mode=payment.mode,
+        reference=payment.reference,
+        note=payment.note,
+    )
+
+
+def customer_ledger_entries_out(entries: list[CustomerLedger]) -> list[CustomerLedgerOut]:
+    return [
+        CustomerLedgerOut(
+            id=entry.id,
+            customer_id=entry.customer_id,
+            entry_type=entry.entry_type,
+            entry_date=entry.entry_date,
+            amount_paise=entry.amount_paise,
+            balance_after=entry.balance_after,
+            reference_type=entry.reference_type,
+            reference_id=entry.reference_id,
+            note=entry.note,
+            created_by=entry.created_by,
+            created_at=entry.created_at,
+        )
+        for entry in entries
+    ]
+
+
+def customer_ageing_out(item: CustomerAgeing, *, as_of: date) -> CustomerAgeingOut:
+    return CustomerAgeingOut(
+        customer_id=item.customer_id,
+        customer_name=item.customer_name,
+        phone=item.phone,
+        outstanding_paise=item.outstanding_paise,
+        current_paise=item.current_paise,
+        days_31_60_paise=item.days_31_60_paise,
+        days_61_90_paise=item.days_61_90_paise,
+        over_90_paise=item.over_90_paise,
+        as_of=as_of,
+    )
+
+
+def sale_returns_out(session: Session, returns: list[SaleReturn]) -> list[SaleReturnOut]:
+    if not returns:
+        return []
+    return_ids = [item.id for item in returns]
+    line_rows = session.scalars(
+        select(SaleReturnLine)
+        .where(SaleReturnLine.return_id.in_(return_ids))
+        .order_by(SaleReturnLine.position, SaleReturnLine.id)
+    ).all()
+    invoice_line_ids = {row.invoice_line_id for row in line_rows}
+    invoice_lines: dict[uuid.UUID, SaleInvoiceLine] = {}
+    if invoice_line_ids:
+        rows = session.scalars(
+            select(SaleInvoiceLine).where(SaleInvoiceLine.id.in_(invoice_line_ids))
+        ).all()
+        invoice_lines = {row.id: row for row in rows}
+    lines_by_return: dict[uuid.UUID, list[SaleReturnLineOut]] = {
+        return_id: [] for return_id in return_ids
+    }
+    for row in line_rows:
+        source = invoice_lines.get(row.invoice_line_id)
+        lines_by_return[row.return_id].append(
+            SaleReturnLineOut(
+                id=row.id,
+                invoice_line_id=row.invoice_line_id,
+                product_id=row.product_id,
+                product_name=source.product_name if source is not None else "",
+                batch_id=row.batch_id,
+                batch_no=source.batch_no if source is not None else "",
+                quantity_base=row.quantity_base,
+                restock=row.restock,
+                gst_rate_basis_points=row.gst_rate_basis_points,
+                taxable_paise=row.taxable_paise,
+                tax_paise=row.tax_paise,
+                cgst_paise=row.cgst_paise,
+                sgst_paise=row.sgst_paise,
+                igst_paise=row.igst_paise,
+                total_paise=row.total_paise,
+            )
+        )
+    invoice_ids = {item.invoice_id for item in returns}
+    invoice_numbers: dict[uuid.UUID, str] = {}
+    if invoice_ids:
+        invoice_rows = session.scalars(
+            select(SaleInvoice).where(SaleInvoice.id.in_(invoice_ids))
+        ).all()
+        invoice_numbers = {row.id: row.invoice_no or "" for row in invoice_rows}
+    return [
+        SaleReturnOut(
+            id=item.id,
+            credit_note_no=item.credit_note_no,
+            financial_year=item.financial_year,
+            request_key=item.request_key,
+            invoice_id=item.invoice_id,
+            invoice_no=invoice_numbers.get(item.invoice_id, ""),
+            return_date=item.return_date,
+            reason=item.reason,
+            refund_mode=item.refund_mode,
+            refund_reference=item.refund_reference,
+            taxable_paise=item.taxable_paise,
+            tax_paise=item.tax_paise,
+            cgst_paise=item.cgst_paise,
+            sgst_paise=item.sgst_paise,
+            igst_paise=item.igst_paise,
+            total_paise=item.total_paise,
+            lines=lines_by_return[item.id],
+        )
+        for item in returns
+    ]
+
+
+def sale_return_out(session: Session, item: SaleReturn) -> SaleReturnOut:
+    return sale_returns_out(session, [item])[0]
 
 
 def h1_register_rows_out(rows: list[H1RegisterRow]) -> list[H1RegisterRowOut]:
