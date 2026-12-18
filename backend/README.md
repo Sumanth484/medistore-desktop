@@ -43,6 +43,10 @@ from `backend/.env`.
 | `MEDISTORE_LOG_LEVEL` | `INFO` | Minimum level for the `medistore` logger |
 | `MEDISTORE_LOG_MAX_BYTES` | `1000000` | Size in bytes before the log file rotates |
 | `MEDISTORE_LOG_BACKUP_COUNT` | `5` | Number of rotated log files to keep |
+| `MEDISTORE_SESSION_IDLE_MINUTES` | `5` | Idle minutes before a session locks |
+| `MEDISTORE_SESSION_HOURS` | `12` | Maximum session length in hours |
+| `MEDISTORE_MAX_FAILED_LOGIN_ATTEMPTS` | `5` | Failed logins before the account locks |
+| `MEDISTORE_ACCOUNT_LOCK_MINUTES` | `15` | Lock time after failed logins |
 
 ## Database
 
@@ -73,7 +77,45 @@ from `backend/.env`.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | Returns app name, version, database state and schema revision. Returns 503 when the database is not ready. |
+| `POST` | `/setup/owner` | First-run only: creates the Owner account. Returns 409 when a user exists. |
+| `POST` | `/auth/login` | Checks credentials and returns a bearer token (valid 12 hours). |
+| `POST` | `/auth/logout` | Revokes the bearer token. |
+| `GET` | `/auth/me` | Current user, role and permission codes. |
+| `POST` | `/auth/unlock` | Unlocks an idle-locked session with the password. |
+| `GET`/`POST` | `/users` | List or create staff accounts (admin permission). |
+| `PATCH` | `/users/{id}` | Change name, role or active state (admin permission). |
+| `POST` | `/users/{id}/reset-password` | Reset a staff password and end its sessions (admin permission). |
+| `POST` | `/users/{id}/unlock` | Clear a failed-login lock (admin permission). |
+| `GET` | `/roles` | List roles with permissions (admin permission). |
+| `PUT` | `/roles/{id}/permissions` | Replace role permissions (admin permission). |
+| `GET` | `/audit` | Newest audit entries first, `limit` up to 200 (admin permission). |
+| `GET` | `/audit/verify` | Checks the full audit hash chain and returns the head hash (admin permission). |
 | `GET` | `/docs` | Swagger UI for local development |
+
+## Accounts and sessions
+
+- Default roles: Owner, Manager, Pharmacist, Cashier and Inventory, seeded on
+  startup with the blueprint default permissions. Roles are editable; the
+  Owner role always keeps the administer permission.
+- Passwords use Argon2id. Session tokens are random and only their SHA-256 hash
+  is stored.
+- A session locks after 5 idle minutes and ends after 12 hours. A disabled
+  account fails on every request and its sessions are revoked.
+- After 5 failed logins the account locks for 15 minutes. The owner can unlock
+  it.
+- At least one active Owner account always remains.
+
+## Audit log
+
+- Every security action writes an entry to `audit_log` in the same transaction:
+  owner setup, user create or change, password reset, unlock, role permission
+  change, sign-in, failed sign-in, account lock, session unlock and sign-out.
+- Entries are append-only and hash-chained. Each entry stores the previous
+  entry hash and its own SHA-256 hash over all fields. Editing or removing an
+  entry breaks `/audit/verify`.
+- `latest_audit_hash` returns the head hash for the day-close slip.
+- Writes use `BEGIN IMMEDIATE` (`app/db/transaction.py`) so two writers wait
+  for each other and never fork the chain.
 
 ## Layout
 
@@ -84,8 +126,9 @@ from `backend/.env`.
 | `app/api/` | Routers (`health.py`) |
 | `app/common/` | Shared helpers: money in paise, UTC clock, UUIDv7 keys, password hashing, session tokens, request ID |
 | `app/domain/` | Business rules: FEFO, GST split, stock ledger, permissions |
-| `app/db/` | Engine, key file, declarative base and migration runner |
+| `app/db/` | Engine, key file, declarative base, models (`models.py`), UTC datetime type and migration runner |
+| `app/domain/` | Business rules: permissions catalog, auth and sessions |
 | `app/jobs/` | Backup, alerts, integrity check |
-| `app/audit/` | Hash-chained audit writer |
+| `app/audit/` | Hash-chained audit log writer, chain check and actions |
 | `migrations/` | Alembic environment and forward-only version scripts |
 | `tests/` | pytest tests |

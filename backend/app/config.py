@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_max_bytes: int = 1_000_000
     log_backup_count: int = 5
+    session_idle_minutes: int = 5
+    session_hours: int = 12
+    max_failed_login_attempts: int = 5
+    account_lock_minutes: int = 15
 
     @property
     def database_path(self) -> Path:

@@ -1,0 +1,182 @@
+"""Append-only hash-chained audit log.
+
+Each entry stores the hash of the previous entry and its own SHA-256 hash over
+all fields. Changing or removing an entry breaks the chain check. The head hash
+can be printed on the day-close slip as an external anchor.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.common.clock import to_utc, utc_now
+from app.common.ids import new_uuid7
+from app.db.models import AuditLog
+
+GENESIS_HASH = "0" * 64
+
+ACTION_LOGIN = "auth.login"
+ACTION_LOGIN_FAILED = "auth.login_failed"
+ACTION_ACCOUNT_LOCKED = "auth.account_locked"
+ACTION_LOGOUT = "auth.logout"
+ACTION_SESSION_UNLOCKED = "auth.session_unlocked"
+ACTION_OWNER_CREATED = "user.owner_created"
+ACTION_USER_CREATED = "user.created"
+ACTION_USER_UPDATED = "user.updated"
+ACTION_PASSWORD_RESET = "user.password_reset"
+ACTION_USER_UNLOCKED = "user.unlocked"
+ACTION_ROLE_PERMISSIONS_UPDATED = "role.permissions_updated"
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Who did the action. Both fields stay empty for system actions."""
+
+    user_id: uuid.UUID | None
+    username: str | None
+
+
+@dataclass(frozen=True)
+class ChainCheck:
+    """Result of walking the audit chain."""
+
+    valid: bool
+    entries: int
+    broken_at_seq: int | None
+    head_hash: str
+
+
+def _canonical_detail(detail: dict[str, object] | None) -> str | None:
+    if detail is None:
+        return None
+    return json.dumps(detail, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def compute_entry_hash(
+    *,
+    seq: int,
+    created_at: datetime,
+    user_id: uuid.UUID | None,
+    username: str | None,
+    action: str,
+    entity_type: str | None,
+    entity_id: str | None,
+    summary: str,
+    detail: str | None,
+    prev_hash: str,
+) -> str:
+    """Return the SHA-256 hex hash over all stored fields plus the previous hash."""
+    payload = {
+        "seq": seq,
+        "created_at": to_utc(created_at).isoformat(timespec="microseconds"),
+        "user_id": str(user_id) if user_id is not None else None,
+        "username": username,
+        "action": action,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "summary": summary,
+        "detail": detail,
+        "prev_hash": prev_hash,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def append_audit_entry(
+    session: Session,
+    *,
+    action: str,
+    actor: Actor | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    summary: str = "",
+    detail: dict[str, object] | None = None,
+    now: datetime | None = None,
+) -> AuditLog:
+    """Append one entry to the chain. The caller owns and commits the transaction."""
+    current = now or utc_now()
+    last = session.scalar(select(AuditLog).order_by(AuditLog.seq.desc()).limit(1))
+    prev_hash = last.entry_hash if last is not None else GENESIS_HASH
+    seq = last.seq + 1 if last is not None else 1
+    user_id = actor.user_id if actor is not None else None
+    username = actor.username if actor is not None else None
+    detail_text = _canonical_detail(detail)
+    entry_hash = compute_entry_hash(
+        seq=seq,
+        created_at=current,
+        user_id=user_id,
+        username=username,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        summary=summary,
+        detail=detail_text,
+        prev_hash=prev_hash,
+    )
+    entry = AuditLog(
+        seq=seq,
+        id=new_uuid7(),
+        created_at=current,
+        user_id=user_id,
+        username=username,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        summary=summary,
+        detail=detail_text,
+        prev_hash=prev_hash,
+        entry_hash=entry_hash,
+    )
+    session.add(entry)
+    session.flush()
+    return entry
+
+
+def latest_audit_hash(session: Session) -> str:
+    """Return the hash of the last audit entry, or the genesis hash when empty."""
+    last = session.scalar(select(AuditLog).order_by(AuditLog.seq.desc()).limit(1))
+    return last.entry_hash if last is not None else GENESIS_HASH
+
+
+def verify_audit_chain(session: Session) -> ChainCheck:
+    """Walk every entry in sequence order and check links and hashes."""
+    entries = session.scalars(select(AuditLog).order_by(AuditLog.seq)).all()
+    prev_hash = GENESIS_HASH
+    expected_seq = 1
+    for entry in entries:
+        if entry.seq != expected_seq or entry.prev_hash != prev_hash:
+            return ChainCheck(
+                valid=False, entries=len(entries), broken_at_seq=entry.seq, head_hash=prev_hash
+            )
+        expected_hash = compute_entry_hash(
+            seq=entry.seq,
+            created_at=to_utc(entry.created_at),
+            user_id=entry.user_id,
+            username=entry.username,
+            action=entry.action,
+            entity_type=entry.entity_type,
+            entity_id=entry.entity_id,
+            summary=entry.summary,
+            detail=entry.detail,
+            prev_hash=entry.prev_hash,
+        )
+        if entry.entry_hash != expected_hash:
+            return ChainCheck(
+                valid=False, entries=len(entries), broken_at_seq=entry.seq, head_hash=prev_hash
+            )
+        prev_hash = entry.entry_hash
+        expected_seq += 1
+    return ChainCheck(valid=True, entries=len(entries), broken_at_seq=None, head_hash=prev_hash)
+
+
+def list_audit_entries(session: Session, limit: int = 50) -> list[AuditLog]:
+    """Return the newest audit entries first."""
+    entries = session.scalars(select(AuditLog).order_by(AuditLog.seq.desc()).limit(limit)).all()
+    return list(entries)

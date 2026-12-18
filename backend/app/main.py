@@ -7,12 +7,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.orm import Session
 
+from app.api.audit import router as audit_router
+from app.api.auth import router as auth_router
+from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.roles import router as roles_router
+from app.api.setup import router as setup_router
+from app.api.users import router as users_router
 from app.common.request_id import RequestIdMiddleware
 from app.config import Settings, get_settings
 from app.db.engine import create_db_engine
 from app.db.migrate import upgrade_to_head
+from app.domain.permissions import seed_default_roles
 from app.logging_setup import configure_logging
 
 APP_NAME = "Medistore"
@@ -21,7 +29,7 @@ logger = logging.getLogger("medistore")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the FastAPI app. Startup runs migrations and opens the database."""
+    """Build the FastAPI app. Startup runs migrations, opens the database and seeds roles."""
     resolved = settings or get_settings()
 
     @asynccontextmanager
@@ -30,6 +38,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.info("Backend starting, version %s", resolved.app_version)
         upgrade_to_head(resolved)
         engine = create_db_engine(resolved)
+        with Session(engine) as seed_session:
+            seed_default_roles(seed_session)
         app.state.settings = resolved
         app.state.engine = engine
         logger.info("Backend ready")
@@ -45,7 +55,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(RequestIdMiddleware)
+    register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(setup_router)
+    app.include_router(auth_router)
+    app.include_router(users_router)
+    app.include_router(roles_router)
+    app.include_router(audit_router)
     return app
 
 
