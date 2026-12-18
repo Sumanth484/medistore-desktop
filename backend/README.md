@@ -90,6 +90,9 @@ from `backend/.env`.
 | `PUT` | `/roles/{id}/permissions` | Replace role permissions (admin permission). |
 | `GET` | `/audit` | Newest audit entries first, `limit` up to 200 (admin permission). |
 | `GET` | `/audit/verify` | Checks the full audit hash chain and returns the head hash (admin permission). |
+| `GET` | `/settings` | All shop settings groups with defaults for unsaved groups (any signed-in user). |
+| `GET` | `/settings/{group}` | One settings group (any signed-in user). |
+| `PUT` | `/settings/{group}` | Replace one settings group (admin permission, owner only). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -104,6 +107,21 @@ from `backend/.env`.
 - After 5 failed logins the account locks for 15 minutes. The owner can unlock
   it.
 - At least one active Owner account always remains.
+
+## Shop settings
+
+Settings are stored in the `setting` table as validated JSON groups. Any
+signed-in user can read them. Only the owner (admin permission) can change
+them, and every change writes an audit entry with field names only.
+
+| Group | Fields |
+|---|---|
+| `shop_profile` | Shop name, address lines, city, state, 6-digit pincode, phone, email |
+| `gst` | GSTIN (15 characters, standard format; saved in uppercase) |
+| `drug_licences` | Retail and wholesale licence numbers with optional valid-until dates |
+| `invoice_layout` | Paper size `80mm`, `A4` or `A5`, copies 1 to 3, header and footer notes, display flags for GSTIN, licence numbers, prescriber and batch expiry |
+| `printers` | Invoice, report and label printer names |
+| `backup_targets` | Local, USB and cloud backup folders |
 
 ## Audit log
 
@@ -127,7 +145,7 @@ from `backend/.env`.
 | `app/common/` | Shared helpers: money in paise, UTC clock, UUIDv7 keys, password hashing, session tokens, request ID |
 | `app/domain/` | Business rules: FEFO, GST split, stock ledger, permissions |
 | `app/db/` | Engine, key file, declarative base, models (`models.py`), UTC datetime type and migration runner |
-| `app/domain/` | Business rules: permissions catalog, auth and sessions |
+| `app/domain/` | Business rules: permissions catalog, auth and sessions, shop settings |
 | `app/jobs/` | Backup, alerts, integrity check |
 | `app/audit/` | Hash-chained audit log writer, chain check and actions |
 | `migrations/` | Alembic environment and forward-only version scripts |

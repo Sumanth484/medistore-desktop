@@ -7,6 +7,15 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.domain.shop_settings import (
+    BackupTargetsSettings,
+    DrugLicenceSettings,
+    GstSettings,
+    InvoiceLayoutSettings,
+    PrinterSettings,
+    ShopProfileSettings,
+)
+
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=50)
@@ -101,3 +110,12 @@ class AuditVerifyResponse(BaseModel):
     entries: int
     broken_at_seq: int | None
     head_hash: str
+
+
+class SettingsResponse(BaseModel):
+    shop_profile: ShopProfileSettings
+    gst: GstSettings
+    drug_licences: DrugLicenceSettings
+    invoice_layout: InvoiceLayoutSettings
+    printers: PrinterSettings
+    backup_targets: BackupTargetsSettings

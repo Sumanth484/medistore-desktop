@@ -14,6 +14,7 @@ from app.api.auth import router as auth_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.api.roles import router as roles_router
+from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
 from app.api.users import router as users_router
 from app.common.request_id import RequestIdMiddleware
@@ -62,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router)
     app.include_router(roles_router)
     app.include_router(audit_router)
+    app.include_router(settings_router)
     return app
 
 

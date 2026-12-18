@@ -33,6 +33,7 @@ ACTION_USER_UPDATED = "user.updated"
 ACTION_PASSWORD_RESET = "user.password_reset"
 ACTION_USER_UNLOCKED = "user.unlocked"
 ACTION_ROLE_PERMISSIONS_UPDATED = "role.permissions_updated"
+ACTION_SETTINGS_UPDATED = "setting.updated"
 
 
 @dataclass(frozen=True)
