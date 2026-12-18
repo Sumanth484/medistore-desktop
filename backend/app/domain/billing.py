@@ -245,6 +245,7 @@ def _fefo_batch(session: Session, product_id: uuid.UUID, sale_date: date) -> Bat
             Batch.product_id == product_id,
             Batch.qty_on_hand > 0,
             Batch.expiry_date >= sale_date,
+            Batch.is_quarantined.is_(False),
         )
         .order_by(Batch.expiry_date, Batch.batch_no, Batch.id)
         .limit(1)
@@ -289,6 +290,8 @@ def _prepare_lines(session: Session, draft: BillDraft, *, inter_state: bool) -> 
                 raise InvalidInputError("Batch does not belong to this product.")
             if found.expiry_date < draft.sale_date:
                 raise InvalidInputError(f"Batch {found.batch_no} is expired.")
+            if found.is_quarantined:
+                raise InvalidInputError(f"Batch {found.batch_no} is quarantined.")
             if found.qty_on_hand <= 0:
                 raise InvalidInputError(f"Batch {found.batch_no} has no stock.")
             batch = found

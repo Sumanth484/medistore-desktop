@@ -63,6 +63,15 @@ ACTION_SALE_RETURNED = "sale.returned"
 ACTION_CUSTOMER_CREATED = "customer.created"
 ACTION_CUSTOMER_UPDATED = "customer.updated"
 ACTION_CUSTOMER_PAYMENT_RECORDED = "customer_payment.recorded"
+ACTION_SHIFT_OPENED = "cash_shift.opened"
+ACTION_SHIFT_CLOSED = "cash_shift.closed"
+ACTION_CASH_MOVEMENT_RECORDED = "cash_movement.recorded"
+ACTION_BATCH_QUARANTINED = "batch.quarantined"
+ACTION_BATCH_RELEASED = "batch.released"
+ACTION_STOCK_COUNT_CREATED = "stock_count.created"
+ACTION_STOCK_COUNT_COUNTED = "stock_count.counted"
+ACTION_STOCK_COUNT_REVIEWED = "stock_count.reviewed"
+ACTION_STOCK_COUNT_RECONCILED = "stock_count.reconciled"
 
 
 @dataclass(frozen=True)

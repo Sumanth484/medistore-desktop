@@ -247,6 +247,10 @@ class Batch(Base):
     mrp_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     purchase_rate_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     qty_on_hand: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rack: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    is_quarantined: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quarantine_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    quarantined_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
@@ -552,6 +556,120 @@ class SalePayment(Base):
     mode: Mapped[str] = mapped_column(String(20), nullable=False)
     amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     reference: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class StockCount(Base):
+    """Physical stock count for one rack, from draft to review to reconciliation."""
+
+    __tablename__ = "stock_count"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'reviewed', 'reconciled')", name="status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    rack: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="draft")
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    counted_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    counted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reconciled_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    reconciled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class StockCountLine(Base):
+    __tablename__ = "stock_count_line"
+    __table_args__ = (
+        CheckConstraint("system_qty_base >= 0", name="system_qty_non_negative"),
+        CheckConstraint(
+            "counted_qty_base IS NULL OR counted_qty_base >= 0",
+            name="counted_qty_non_negative",
+        ),
+        UniqueConstraint("count_id", "batch_id", name="uq_stock_count_line_count_batch"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    count_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("stock_count.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("batch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="RESTRICT"), nullable=False
+    )
+    system_qty_base: Mapped[int] = mapped_column(Integer, nullable=False)
+    counted_qty_base: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    difference_qty_base: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class CashShift(Base):
+    """Counter cash shift from opening float to counted close."""
+
+    __tablename__ = "cash_shift"
+    __table_args__ = (
+        CheckConstraint("opening_float_paise >= 0", name="opening_float_non_negative"),
+        CheckConstraint(
+            "counted_cash_paise IS NULL OR counted_cash_paise >= 0",
+            name="counted_non_negative",
+        ),
+        CheckConstraint("status IN ('open', 'closed')", name="status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    counter_name: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="open", index=True)
+    opening_float_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    opened_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, index=True
+    )
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    expected_cash_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    counted_cash_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    difference_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    closing_note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class CashMovement(Base):
+    """Cash paid out of the drawer during a shift: an expense or a withdrawal."""
+
+    __tablename__ = "cash_movement"
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint("movement_type IN ('expense', 'withdrawal')", name="movement_type_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    shift_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("cash_shift.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    movement_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    happened_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    reason: Mapped[str] = mapped_column(String(200), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
 
 

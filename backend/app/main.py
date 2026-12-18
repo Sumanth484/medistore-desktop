@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.billing import router as billing_router
+from app.api.cash_shifts import router as cash_shifts_router
 from app.api.catalogue import router as catalogue_router
 from app.api.customers import router as customers_router
 from app.api.errors import register_error_handlers
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(purchases_router)
     app.include_router(billing_router)
     app.include_router(customers_router)
+    app.include_router(cash_shifts_router)
     return app
 
 

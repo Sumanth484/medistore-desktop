@@ -110,7 +110,15 @@ from `backend/.env`.
 | `POST` | `/stock/batches` | Create a batch with optional opening stock (catalogue permission; opening stock also needs stock adjust permission). |
 | `GET`/`PATCH` | `/stock/batches/{id}` | Read or edit MRP and purchase rate of a batch (read for any user, edit needs catalogue permission). |
 | `GET` | `/stock/ledger` | Recent ledger rows. Filter by `product_id`, `batch_id` and `limit` (any signed-in user). |
-| `POST` | `/stock/adjustments` | Post a manual stock adjustment with a reason (stock adjust permission). |
+| `POST` | `/stock/adjustments` | Post a manual stock adjustment with a reason code and reason. Above 50000 paise value needs the Owner (stock adjust permission). |
+| `POST` | `/stock/batches/{id}/quarantine` | Move a batch to quarantine with a reason. Quarantined batches cannot be sold (stock adjust permission). |
+| `POST` | `/stock/batches/{id}/release` | Release a quarantined batch back to sellable stock (stock adjust permission). |
+| `GET`/`POST` | `/stock/counts` | List stock counts or start a draft count for one rack (list any user, create needs catalogue permission). |
+| `GET` | `/stock/counts/{id}` | Read one stock count with lines and differences (any signed-in user). |
+| `PUT` | `/stock/counts/{id}/counts` | Record counted quantities on a draft count (catalogue permission). |
+| `POST` | `/stock/counts/{id}/review` | Review a fully counted draft (catalogue permission). |
+| `POST` | `/stock/counts/{id}/reconcile` | Post adjustments for differences on a reviewed count (stock adjust permission; above 50000 paise value needs the Owner). |
+| `GET` | `/stock/recall` | Search a batch number in stock, purchase lines and finalised sales (any signed-in user). |
 | `GET`/`POST` | `/suppliers` | List and create suppliers with balance (reads for any signed-in user, writes need post purchases permission). |
 | `GET`/`PATCH` | `/suppliers/{id}` | Read or edit one supplier (write needs post purchases permission). |
 | `GET`/`POST` | `/suppliers/{id}/payments` | List or record supplier payments (write needs post purchases permission). |
@@ -133,6 +141,11 @@ from `backend/.env`.
 | `GET`/`POST` | `/customers/{id}/payments` | List or record customer collections (write needs bill permission). |
 | `GET` | `/customers/{id}/ledger` | Customer credit ledger, newest first (any signed-in user). |
 | `GET` | `/customers/ageing` | Customer dues by age bucket. `as_of` date filter (any signed-in user). |
+| `GET`/`POST` | `/cash-shifts` | List shifts or open a shift with a float (write needs bill permission). |
+| `GET` | `/cash-shifts/current` | Open shift for a counter. `counter_name` defaults to `Main` (any signed-in user). |
+| `GET` | `/cash-shifts/{id}` | One shift with totals (any signed-in user). |
+| `POST` | `/cash-shifts/{id}/close` | Close a shift with counted cash and optional note (bill permission). |
+| `GET`/`POST` | `/cash-shifts/{id}/movements` | List or record an expense or withdrawal on an open shift (write needs bill permission). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -293,6 +306,23 @@ them, and every change writes an audit entry with field names only.
   days from the sale date. Collections and credit refunds reduce the oldest
   unpaid invoice first.
 - Customer reads are open to any signed-in user. Writes need `sales.bill`.
+
+## Cash shifts
+
+- A `cash_shift` belongs to one counter name (default `Main`). Only one shift
+  can be open per counter.
+- A shift opens with a float in paise. Expenses and withdrawals are stored in
+  `cash_movement` with amount, reason and optional reference. They are only
+  allowed while the shift is open.
+- The expected cash is the float plus cash sale payments in the shift, minus
+  cash refunds, expenses and withdrawals. Only cash mode counts: card, UPI,
+  bank, cheque and credit do not move the drawer.
+- The expected cash stays hidden while the shift is open. The cashier counts
+  the drawer and sends the counted amount to close the shift. The response
+  then shows expected cash, counted cash and the difference.
+- A difference that is not zero needs a closing note. A closed shift cannot be
+  changed or closed again.
+- Shift reads are open to any signed-in user. Writes need `sales.bill`.
 
 ## Audit log
 

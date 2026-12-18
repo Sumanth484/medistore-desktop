@@ -16,6 +16,7 @@ from app.api.billing_schemas import (
     SaleReturnLineOut,
     SaleReturnOut,
 )
+from app.api.cash_shifts_schemas import CashMovementOut, CashShiftOut
 from app.api.catalogue_schemas import (
     DuplicateProductOut,
     ManufacturerOut,
@@ -42,10 +43,19 @@ from app.api.purchases_schemas import (
     SupplierPaymentOut,
 )
 from app.api.schemas import AuditEntryOut, RoleOut, UserInfo, UserOut
-from app.api.stock_schemas import BatchOut, LedgerOut
+from app.api.stock_schemas import (
+    BatchOut,
+    LedgerOut,
+    RecallPurchaseOut,
+    RecallResultOut,
+    RecallSaleOut,
+    StockCountLineOut,
+    StockCountOut,
+)
 from app.db.models import (
     AuditLog,
     Batch,
+    CashMovement,
     Customer,
     CustomerLedger,
     CustomerPayment,
@@ -64,6 +74,8 @@ from app.db.models import (
     SaleReturn,
     SaleReturnLine,
     Salt,
+    StockCount,
+    StockCountLine,
     StockLedger,
     Supplier,
     SupplierPayment,
@@ -72,9 +84,11 @@ from app.db.models import (
 )
 from app.domain.auth import AuthContext, RolePermissions, role_name_for
 from app.domain.billing import H1RegisterRow
+from app.domain.cash_shifts import ShiftReport
 from app.domain.credit import customer_balance
 from app.domain.customers import CustomerAgeing
 from app.domain.purchases import SupplierAgeing
+from app.domain.recall import RecallResult
 
 
 def user_info(context: AuthContext) -> UserInfo:
@@ -258,6 +272,10 @@ def batches_out(session: Session, batches: list[Batch]) -> list[BatchOut]:
             mrp_paise=batch.mrp_paise,
             purchase_rate_paise=batch.purchase_rate_paise,
             qty_on_hand=batch.qty_on_hand,
+            rack=batch.rack,
+            is_quarantined=batch.is_quarantined,
+            quarantine_reason=batch.quarantine_reason,
+            quarantined_at=batch.quarantined_at,
         )
         for batch in batches
     ]
@@ -265,6 +283,109 @@ def batches_out(session: Session, batches: list[Batch]) -> list[BatchOut]:
 
 def batch_out(session: Session, batch: Batch) -> BatchOut:
     return batches_out(session, [batch])[0]
+
+
+def stock_counts_out(session: Session, counts: list[StockCount]) -> list[StockCountOut]:
+    if not counts:
+        return []
+    count_ids = [count.id for count in counts]
+    lines = list(
+        session.scalars(
+            select(StockCountLine)
+            .where(StockCountLine.count_id.in_(count_ids))
+            .order_by(StockCountLine.position, StockCountLine.id)
+        ).all()
+    )
+    names = _product_names(session, {line.product_id for line in lines})
+    batch_ids = {line.batch_id for line in lines}
+    batches: dict[uuid.UUID, Batch] = {}
+    if batch_ids:
+        rows = session.scalars(select(Batch).where(Batch.id.in_(batch_ids))).all()
+        batches = {row.id: row for row in rows}
+    lines_by_count: dict[uuid.UUID, list[StockCountLineOut]] = {cid: [] for cid in count_ids}
+    units_by_count: dict[uuid.UUID, int] = {cid: 0 for cid in count_ids}
+    value_by_count: dict[uuid.UUID, int] = {cid: 0 for cid in count_ids}
+    for line in lines:
+        batch = batches.get(line.batch_id)
+        lines_by_count[line.count_id].append(
+            StockCountLineOut(
+                id=line.id,
+                batch_id=line.batch_id,
+                product_id=line.product_id,
+                product_name=names.get(line.product_id, ""),
+                batch_no=batch.batch_no if batch is not None else "",
+                expiry_date=batch.expiry_date if batch is not None else None,
+                rack=batch.rack if batch is not None else None,
+                system_qty_base=line.system_qty_base,
+                counted_qty_base=line.counted_qty_base,
+                difference_qty_base=line.difference_qty_base,
+            )
+        )
+        difference = line.difference_qty_base or 0
+        if difference != 0:
+            units_by_count[line.count_id] += abs(difference)
+            if batch is not None:
+                value_by_count[line.count_id] += abs(difference) * batch.purchase_rate_paise
+    return [
+        StockCountOut(
+            id=count.id,
+            rack=count.rack,
+            status=count.status,
+            note=count.note,
+            created_by=count.created_by,
+            created_at=count.created_at,
+            counted_by=count.counted_by,
+            counted_at=count.counted_at,
+            reviewed_by=count.reviewed_by,
+            reviewed_at=count.reviewed_at,
+            reconciled_by=count.reconciled_by,
+            reconciled_at=count.reconciled_at,
+            difference_units=units_by_count[count.id],
+            difference_value_paise=value_by_count[count.id],
+            lines=lines_by_count[count.id],
+        )
+        for count in counts
+    ]
+
+
+def stock_count_out(session: Session, count: StockCount) -> StockCountOut:
+    return stock_counts_out(session, [count])[0]
+
+
+def recall_result_out(session: Session, result: RecallResult) -> RecallResultOut:
+    return RecallResultOut(
+        query=result.query,
+        batches=batches_out(session, result.batches),
+        purchases=[
+            RecallPurchaseOut(
+                invoice_no=row.invoice_no,
+                supplier_name=row.supplier_name,
+                supplier_invoice_no=row.supplier_invoice_no,
+                invoice_date=row.invoice_date,
+                product_id=row.product_id,
+                product_name=row.product_name,
+                batch_no=row.batch_no,
+                expiry_date=row.expiry_date,
+                quantity_base=row.quantity_base,
+                free_qty_base=row.free_qty_base,
+            )
+            for row in result.purchases
+        ],
+        sales=[
+            RecallSaleOut(
+                invoice_no=row.invoice_no,
+                sale_date=row.sale_date,
+                product_id=row.product_id,
+                product_name=row.product_name,
+                batch_no=row.batch_no,
+                expiry_date=row.expiry_date,
+                quantity_base=row.quantity_base,
+                customer_name=row.customer_name,
+                customer_phone=row.customer_phone,
+            )
+            for row in result.sales
+        ],
+    )
 
 
 def ledger_entries_out(session: Session, entries: list[StockLedger]) -> list[LedgerOut]:
@@ -549,6 +670,76 @@ def sale_invoices_out(session: Session, invoices: list[SaleInvoice]) -> list[Sal
 
 def sale_invoice_out(session: Session, invoice: SaleInvoice) -> SaleInvoiceOut:
     return sale_invoices_out(session, [invoice])[0]
+
+
+def cash_shifts_out(session: Session, reports: list[ShiftReport]) -> list[CashShiftOut]:
+    if not reports:
+        return []
+    user_ids: set[uuid.UUID] = set()
+    for report in reports:
+        if report.shift.opened_by is not None:
+            user_ids.add(report.shift.opened_by)
+        if report.shift.closed_by is not None:
+            user_ids.add(report.shift.closed_by)
+    usernames: dict[uuid.UUID, str] = {}
+    if user_ids:
+        rows = session.scalars(select(User).where(User.id.in_(user_ids))).all()
+        usernames = {row.id: row.username for row in rows}
+    result: list[CashShiftOut] = []
+    for report in reports:
+        shift = report.shift
+        result.append(
+            CashShiftOut(
+                id=shift.id,
+                counter_name=shift.counter_name,
+                status=shift.status,
+                opening_float_paise=shift.opening_float_paise,
+                opened_by=shift.opened_by,
+                opened_by_username=(
+                    usernames.get(shift.opened_by) if shift.opened_by is not None else None
+                ),
+                opened_at=shift.opened_at,
+                closed_by=shift.closed_by,
+                closed_by_username=(
+                    usernames.get(shift.closed_by) if shift.closed_by is not None else None
+                ),
+                closed_at=shift.closed_at,
+                cash_sales_paise=report.cash_sales_paise,
+                cash_refunds_paise=report.cash_refunds_paise,
+                expenses_paise=report.expenses_paise,
+                withdrawals_paise=report.withdrawals_paise,
+                expected_cash_paise=report.expected_cash_paise,
+                counted_cash_paise=shift.counted_cash_paise,
+                difference_paise=shift.difference_paise,
+                closing_note=shift.closing_note,
+            )
+        )
+    return result
+
+
+def cash_shift_out(session: Session, report: ShiftReport) -> CashShiftOut:
+    return cash_shifts_out(session, [report])[0]
+
+
+def cash_movements_out(movements: list[CashMovement]) -> list[CashMovementOut]:
+    return [
+        CashMovementOut(
+            id=item.id,
+            shift_id=item.shift_id,
+            movement_type=item.movement_type,
+            amount_paise=item.amount_paise,
+            happened_at=item.happened_at,
+            reason=item.reason,
+            reference=item.reference,
+            created_by=item.created_by,
+            created_at=item.created_at,
+        )
+        for item in movements
+    ]
+
+
+def cash_movement_out(movement: CashMovement) -> CashMovementOut:
+    return cash_movements_out([movement])[0]
 
 
 def customers_out(session: Session, customers: list[Customer]) -> list[CustomerOut]:

@@ -16,11 +16,14 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import (
     ACTION_BATCH_CREATED,
+    ACTION_BATCH_QUARANTINED,
+    ACTION_BATCH_RELEASED,
     ACTION_BATCH_UPDATED,
     ACTION_STOCK_ADJUSTED,
     Actor,
     append_audit_entry,
 )
+from app.common.clock import utc_now
 from app.db.models import Batch, Product, StockLedger
 from app.db.transaction import immediate_transaction
 from app.domain.errors import InvalidInputError, NotFoundError
@@ -28,6 +31,10 @@ from app.domain.errors import InvalidInputError, NotFoundError
 MOVEMENT_IN = frozenset({"opening", "purchase", "sale_return", "adjustment_in"})
 MOVEMENT_OUT = frozenset({"purchase_return", "sale", "adjustment_out", "expiry_writeoff", "damage"})
 MOVEMENT_TYPES = MOVEMENT_IN | MOVEMENT_OUT
+ADJUSTMENT_REASON_CODES = frozenset(
+    {"damage", "expiry_writeoff", "theft", "count_correction", "other"}
+)
+ADJUSTMENT_APPROVAL_LIMIT_PAISE = 50000
 
 
 def _clean_text(value: str, label: str, max_length: int) -> str:
@@ -36,6 +43,27 @@ def _clean_text(value: str, label: str, max_length: int) -> str:
         raise InvalidInputError(f"{label} must not be empty.")
     if len(cleaned) > max_length:
         raise InvalidInputError(f"{label} must have {max_length} characters or fewer.")
+    return cleaned
+
+
+def _clean_optional_text(value: str | None, label: str, max_length: int) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > max_length:
+        raise InvalidInputError(f"{label} must have {max_length} characters or fewer.")
+    return cleaned
+
+
+def _validate_reason_code(reason_code: str) -> str:
+    cleaned = reason_code.strip().lower()
+    if cleaned not in ADJUSTMENT_REASON_CODES:
+        raise InvalidInputError(
+            "Adjustment reason code must be damage, expiry_writeoff, theft, "
+            "count_correction or other."
+        )
     return cleaned
 
 
@@ -67,12 +95,15 @@ def list_batches(
     product_id: uuid.UUID | None = None,
     search: str | None = None,
     in_stock_only: bool = False,
+    rack: str | None = None,
 ) -> list[Batch]:
     stmt = select(Batch).order_by(Batch.expiry_date, Batch.batch_no, Batch.id)
     if product_id is not None:
         stmt = stmt.where(Batch.product_id == product_id)
     if in_stock_only:
         stmt = stmt.where(Batch.qty_on_hand > 0)
+    if rack is not None and rack.strip():
+        stmt = stmt.where(func.lower(Batch.rack) == rack.strip().lower())
     if search is not None and search.strip():
         stmt = stmt.where(func.lower(Batch.batch_no).like(f"%{search.strip().lower()}%"))
     return list(session.scalars(stmt).all())
@@ -155,6 +186,7 @@ def create_batch(
     mrp_paise: int,
     purchase_rate_paise: int = 0,
     opening_qty_base: int = 0,
+    rack: str | None = None,
     actor: Actor | None = None,
 ) -> Batch:
     """Create a batch. Opening stock, when given, adds an opening ledger row."""
@@ -162,6 +194,7 @@ def create_batch(
     _check_whole_number(mrp_paise, "MRP", minimum=1)
     _check_whole_number(purchase_rate_paise, "Purchase rate", minimum=0)
     _check_whole_number(opening_qty_base, "Opening quantity", minimum=0)
+    cleaned_rack = _clean_optional_text(rack, "Rack", 20)
     with immediate_transaction(session):
         _get_product(session, product_id)
         duplicate = session.scalar(
@@ -180,6 +213,7 @@ def create_batch(
             mrp_paise=mrp_paise,
             purchase_rate_paise=purchase_rate_paise,
             qty_on_hand=0,
+            rack=cleaned_rack,
         )
         session.add(batch)
         session.flush()
@@ -203,6 +237,7 @@ def create_batch(
                 "product_id": str(product_id),
                 "expiry_date": expiry_date.isoformat(),
                 "opening_qty_base": opening_qty_base,
+                "rack": cleaned_rack,
             },
         )
     return batch
@@ -214,12 +249,23 @@ def update_batch(
     *,
     mrp_paise: int | None = None,
     purchase_rate_paise: int | None = None,
+    rack: str | None = None,
+    clear_rack: bool = False,
     actor: Actor | None = None,
 ) -> Batch:
-    """Change MRP or purchase rate. Batch number, expiry and stock do not change."""
+    """Change MRP, purchase rate or rack. Batch number, expiry and stock do not change."""
     with immediate_transaction(session):
         batch = _get_batch(session, batch_id)
         changes: list[str] = []
+        if clear_rack:
+            if batch.rack is not None:
+                batch.rack = None
+                changes.append("rack")
+        elif rack is not None:
+            cleaned_rack = _clean_optional_text(rack, "Rack", 20)
+            if cleaned_rack != batch.rack:
+                batch.rack = cleaned_rack
+                changes.append("rack")
         if mrp_paise is not None:
             _check_whole_number(mrp_paise, "MRP", minimum=1)
             if mrp_paise != batch.mrp_paise:
@@ -274,10 +320,12 @@ def adjust_stock(
     batch_id: uuid.UUID,
     quantity_delta: int,
     reason: str,
+    reason_code: str = "other",
     actor: Actor | None = None,
 ) -> StockLedger:
-    """Post a manual stock adjustment with a required reason."""
+    """Post a manual stock adjustment with a reason code and a required reason."""
     cleaned_reason = _clean_text(reason, "Adjustment reason", 200)
+    cleaned_code = _validate_reason_code(reason_code)
     _check_whole_number(quantity_delta, "Quantity change", minimum=-1_000_000_000)
     if quantity_delta == 0:
         raise InvalidInputError("Quantity change must not be zero.")
@@ -305,6 +353,69 @@ def adjust_stock(
                 "quantity_delta": quantity_delta,
                 "balance_after": entry.balance_after,
                 "reason": cleaned_reason,
+                "reason_code": cleaned_code,
             },
         )
         return entry
+
+
+def adjustment_value(session: Session, batch_id: uuid.UUID, quantity_delta: int) -> int:
+    """Stock value of an adjustment at the batch purchase rate, in paise."""
+    batch = _get_batch(session, batch_id)
+    return abs(quantity_delta) * batch.purchase_rate_paise
+
+
+def quarantine_batch(
+    session: Session,
+    batch_id: uuid.UUID,
+    *,
+    reason: str,
+    actor: Actor | None = None,
+) -> Batch:
+    """Move a batch to quarantine. Stock stays in the batch but cannot be sold."""
+    cleaned_reason = _clean_text(reason, "Quarantine reason", 200)
+    with immediate_transaction(session):
+        batch = _get_batch(session, batch_id)
+        if batch.is_quarantined:
+            raise InvalidInputError("Batch is already quarantined.")
+        batch.is_quarantined = True
+        batch.quarantine_reason = cleaned_reason
+        batch.quarantined_at = utc_now()
+        append_audit_entry(
+            session,
+            action=ACTION_BATCH_QUARANTINED,
+            actor=actor,
+            entity_type="batch",
+            entity_id=str(batch.id),
+            summary=f"Quarantined batch {batch.batch_no}",
+            detail={"reason": cleaned_reason},
+        )
+    return batch
+
+
+def release_batch(
+    session: Session,
+    batch_id: uuid.UUID,
+    *,
+    note: str | None = None,
+    actor: Actor | None = None,
+) -> Batch:
+    """Release a quarantined batch back to sellable stock."""
+    cleaned_note = _clean_optional_text(note, "Release note", 200)
+    with immediate_transaction(session):
+        batch = _get_batch(session, batch_id)
+        if not batch.is_quarantined:
+            raise InvalidInputError("Batch is not quarantined.")
+        batch.is_quarantined = False
+        batch.quarantine_reason = None
+        batch.quarantined_at = None
+        append_audit_entry(
+            session,
+            action=ACTION_BATCH_RELEASED,
+            actor=actor,
+            entity_type="batch",
+            entity_id=str(batch.id),
+            summary=f"Released batch {batch.batch_no} from quarantine",
+            detail={"note": cleaned_note},
+        )
+    return batch
