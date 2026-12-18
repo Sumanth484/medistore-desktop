@@ -1,65 +1,54 @@
 """Alembic migration environment.
 
-Forward-only numbered scripts. The database URL is set by the app settings
-once the database layer exists. Until then, ALEMBIC_DATABASE_URL may be used
-for local experiments.
+Forward-only numbered scripts. Migrations run against the encrypted SQLCipher
+database built from the app settings. A Settings object can be injected with
+``config.attributes["settings"]``; otherwise the environment is read.
 """
 
-import os
+from __future__ import annotations
+
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+
+from app.config import Settings, get_settings
+from app.db.base import Base
+from app.db.engine import create_db_engine
 
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Set to Base.metadata once models are added to app/db/.
-target_metadata = None
+target_metadata = Base.metadata
 
 
-def _database_url() -> str:
-    url = os.environ.get("ALEMBIC_DATABASE_URL", "")
-    if not url:
-        raise RuntimeError(
-            "Database URL is not configured. Set ALEMBIC_DATABASE_URL or "
-            "connect Alembic to app settings."
-        )
-    return url
+def _settings() -> Settings:
+    injected = config.attributes.get("settings")
+    if isinstance(injected, Settings):
+        return injected
+    return get_settings()
 
 
 def run_migrations_offline() -> None:
-    """Run migrations without a database connection (SQL output only)."""
-    context.configure(
-        url=_database_url(),
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,
-    )
-    with context.begin_transaction():
-        context.run_migrations()
+    """Offline mode is not supported: migrations need the database key."""
+    raise RuntimeError("Offline migrations are not supported. Run Alembic online.")
 
 
 def run_migrations_online() -> None:
-    """Run migrations against a live database connection."""
-    section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _database_url()
-    connectable = engine_from_config(
-        section,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            render_as_batch=True,
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+    """Run migrations on the encrypted SQLCipher database."""
+    engine = create_db_engine(_settings())
+    try:
+        with engine.connect() as connection:
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                render_as_batch=True,
+            )
+            with context.begin_transaction():
+                context.run_migrations()
+    finally:
+        engine.dispose()
 
 
 if context.is_offline_mode():
