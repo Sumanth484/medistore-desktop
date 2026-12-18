@@ -15,6 +15,7 @@ from app.api.catalogue import router as catalogue_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.api.number_series import router as number_series_router
+from app.api.purchases import purchases_router, suppliers_router
 from app.api.roles import router as roles_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
@@ -72,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tax_rates_router)
     app.include_router(number_series_router)
     app.include_router(stock_router)
+    app.include_router(suppliers_router)
+    app.include_router(purchases_router)
     return app
 
 

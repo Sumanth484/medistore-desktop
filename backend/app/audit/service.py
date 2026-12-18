@@ -50,6 +50,11 @@ ACTION_NUMBER_SERIES_UPDATED = "number_series.updated"
 ACTION_BATCH_CREATED = "batch.created"
 ACTION_BATCH_UPDATED = "batch.updated"
 ACTION_STOCK_ADJUSTED = "stock.adjusted"
+ACTION_SUPPLIER_CREATED = "supplier.created"
+ACTION_SUPPLIER_UPDATED = "supplier.updated"
+ACTION_PURCHASE_POSTED = "purchase.posted"
+ACTION_SUPPLIER_PAYMENT_RECORDED = "supplier_payment.recorded"
+ACTION_PURCHASE_RETURN_POSTED = "purchase_return.posted"
 
 
 @dataclass(frozen=True)

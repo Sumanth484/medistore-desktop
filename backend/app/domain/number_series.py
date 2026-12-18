@@ -132,6 +132,42 @@ def create_number_series(
     return series
 
 
+def take_next_number(
+    session: Session,
+    doc_type: str,
+    *,
+    on_date: date | None = None,
+    default_prefix: str = "",
+    default_width: int = 4,
+) -> str:
+    """Return the next formatted number and move the series forward.
+
+    Call inside a write transaction. If no series exists for the document type
+    and financial year, one is created with the given defaults.
+    """
+    cleaned_type = _validate_doc_type(doc_type)
+    financial_year = current_financial_year(on_date)
+    series = session.scalar(
+        select(NumberSeries).where(
+            NumberSeries.doc_type == cleaned_type,
+            NumberSeries.financial_year == financial_year,
+        )
+    )
+    if series is None:
+        series = NumberSeries(
+            doc_type=cleaned_type,
+            financial_year=financial_year,
+            prefix=_validate_prefix(default_prefix),
+            next_number=1,
+            width=default_width,
+        )
+        session.add(series)
+        session.flush()
+    number = series.next_number
+    series.next_number = number + 1
+    return f"{series.prefix}{str(number).zfill(series.width)}"
+
+
 def update_number_series(
     session: Session,
     series_id: uuid.UUID,

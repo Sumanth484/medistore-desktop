@@ -14,7 +14,7 @@ def test_health_reports_ok(settings: Settings) -> None:
         "app": "Medistore",
         "version": "0.1.0",
         "database": "ok",
-        "schema_revision": "0006_stock_ledger",
+        "schema_revision": "0007_purchases",
     }
     assert settings.database_path.exists()
     assert settings.key_path.exists()

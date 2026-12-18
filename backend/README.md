@@ -111,6 +111,13 @@ from `backend/.env`.
 | `GET`/`PATCH` | `/stock/batches/{id}` | Read or edit MRP and purchase rate of a batch (read for any user, edit needs catalogue permission). |
 | `GET` | `/stock/ledger` | Recent ledger rows. Filter by `product_id`, `batch_id` and `limit` (any signed-in user). |
 | `POST` | `/stock/adjustments` | Post a manual stock adjustment with a reason (stock adjust permission). |
+| `GET`/`POST` | `/suppliers` | List and create suppliers with balance (reads for any signed-in user, writes need post purchases permission). |
+| `GET`/`PATCH` | `/suppliers/{id}` | Read or edit one supplier (write needs post purchases permission). |
+| `GET`/`POST` | `/suppliers/{id}/payments` | List or record supplier payments (write needs post purchases permission). |
+| `GET`/`POST` | `/purchases/invoices` | List or post purchase invoices with stock inward (write needs post purchases permission). |
+| `GET` | `/purchases/invoices/{id}` | One purchase invoice with lines (any signed-in user). |
+| `GET`/`POST` | `/purchases/returns` | List or post purchase returns with debit notes (write needs post purchases permission). |
+| `GET` | `/purchases/dues` | Supplier dues and ageing buckets (any signed-in user). `as_of` date filter. |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -176,6 +183,31 @@ them, and every change writes an audit entry with field names only.
 - Manual adjustments need the `stock.adjust` permission and a reason.
   Creating a batch needs `catalogue.manage`; adding opening stock also needs
   `stock.adjust`.
+
+## Purchases and suppliers
+
+- A `supplier` stores name, optional phone, GSTIN and address. Names are
+  unique without regard to case.
+- A `purchase_invoice` is posted in one transaction with its lines. Duplicate
+  supplier invoice numbers are rejected for the same supplier, without regard
+  to case. Internal invoice numbers come from the `purchase_invoice` number
+  series (created on first use, per financial year).
+- Each invoice line adds paid and free quantity to a batch through the stock
+  ledger with movement type `purchase`. If the product already has that batch
+  number and expiry, stock merges into the same batch. Free units share the
+  line cost, so the batch effective cost per base unit is lower.
+- Line tax uses the line GST rate in basis points, rounded half up to the
+  nearest paisa. Invoice totals are the sum of the lines.
+- A supplier balance is invoices minus payments minus purchase returns.
+  Payments cannot be more than the balance. Payment modes: cash, bank, upi,
+  cheque, other.
+- A `purchase_return` makes a debit note from the `debit_note` number series,
+  removes stock with movement type `purchase_return`, and can return only up
+  to the quantity left on the invoice line (paid plus free).
+- Supplier dues use age buckets of 0 to 30, 31 to 60, 61 to 90 and over 90
+  days from the invoice date. Payments and returns reduce the oldest invoice
+  first.
+- Supplier reads are open to any signed-in user. Writes need `purchases.post`.
 
 ## Audit log
 

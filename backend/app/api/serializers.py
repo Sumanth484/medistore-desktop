@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,6 +18,15 @@ from app.api.catalogue_schemas import (
     SaltOut,
     TaxRateOut,
 )
+from app.api.purchases_schemas import (
+    PurchaseInvoiceLineOut,
+    PurchaseInvoiceOut,
+    PurchaseReturnLineOut,
+    PurchaseReturnOut,
+    SupplierAgeingOut,
+    SupplierOut,
+    SupplierPaymentOut,
+)
 from app.api.schemas import AuditEntryOut, RoleOut, UserInfo, UserOut
 from app.api.stock_schemas import BatchOut, LedgerOut
 from app.db.models import (
@@ -27,12 +37,19 @@ from app.db.models import (
     PackUnit,
     Product,
     ProductComposition,
+    PurchaseInvoice,
+    PurchaseInvoiceLine,
+    PurchaseReturn,
+    PurchaseReturnLine,
     Salt,
     StockLedger,
+    Supplier,
+    SupplierPayment,
     TaxRate,
     User,
 )
 from app.domain.auth import AuthContext, RolePermissions, role_name_for
+from app.domain.purchases import SupplierAgeing
 
 
 def user_info(context: AuthContext) -> UserInfo:
@@ -254,6 +271,166 @@ def ledger_entries_out(session: Session, entries: list[StockLedger]) -> list[Led
 
 def ledger_entry_out(session: Session, entry: StockLedger) -> LedgerOut:
     return ledger_entries_out(session, [entry])[0]
+
+
+def supplier_out(session: Session, supplier: Supplier) -> SupplierOut:
+    return suppliers_out(session, [supplier])[0]
+
+
+def suppliers_out(session: Session, suppliers: list[Supplier]) -> list[SupplierOut]:
+    from app.domain.purchases import supplier_balance
+
+    return [
+        SupplierOut(
+            id=supplier.id,
+            name=supplier.name,
+            phone=supplier.phone,
+            gstin=supplier.gstin,
+            address=supplier.address,
+            is_active=supplier.is_active,
+            balance_paise=supplier_balance(session, supplier.id),
+        )
+        for supplier in suppliers
+    ]
+
+
+def supplier_payment_out(payment: SupplierPayment) -> SupplierPaymentOut:
+    return SupplierPaymentOut(
+        id=payment.id,
+        supplier_id=payment.supplier_id,
+        amount_paise=payment.amount_paise,
+        paid_on=payment.paid_on,
+        mode=payment.mode,
+        reference=payment.reference,
+        note=payment.note,
+    )
+
+
+def purchase_invoices_out(
+    session: Session, invoices: list[PurchaseInvoice]
+) -> list[PurchaseInvoiceOut]:
+    if not invoices:
+        return []
+    invoice_ids = [invoice.id for invoice in invoices]
+    line_rows = session.scalars(
+        select(PurchaseInvoiceLine)
+        .where(PurchaseInvoiceLine.invoice_id.in_(invoice_ids))
+        .order_by(PurchaseInvoiceLine.id)
+    ).all()
+    product_names = _product_names(session, {row.product_id for row in line_rows})
+    lines_by_invoice: dict[uuid.UUID, list[PurchaseInvoiceLineOut]] = {
+        invoice_id: [] for invoice_id in invoice_ids
+    }
+    for row in line_rows:
+        lines_by_invoice[row.invoice_id].append(
+            PurchaseInvoiceLineOut(
+                id=row.id,
+                product_id=row.product_id,
+                product_name=product_names.get(row.product_id, ""),
+                batch_id=row.batch_id,
+                batch_no=row.batch_no,
+                expiry_date=row.expiry_date,
+                quantity_base=row.quantity_base,
+                free_qty_base=row.free_qty_base,
+                purchase_rate_paise=row.purchase_rate_paise,
+                gst_rate_basis_points=row.gst_rate_basis_points,
+                line_total_paise=row.line_total_paise,
+                tax_amount_paise=row.tax_amount_paise,
+                total_paise=row.total_paise,
+                effective_cost_paise=row.effective_cost_paise,
+            )
+        )
+    supplier_ids = {invoice.supplier_id for invoice in invoices}
+    supplier_names: dict[uuid.UUID, str] = {}
+    if supplier_ids:
+        supplier_rows = session.scalars(select(Supplier).where(Supplier.id.in_(supplier_ids))).all()
+        supplier_names = {row.id: row.name for row in supplier_rows}
+    return [
+        PurchaseInvoiceOut(
+            id=invoice.id,
+            invoice_no=invoice.invoice_no,
+            supplier_id=invoice.supplier_id,
+            supplier_name=supplier_names.get(invoice.supplier_id, ""),
+            supplier_invoice_no=invoice.supplier_invoice_no,
+            invoice_date=invoice.invoice_date,
+            subtotal_paise=invoice.subtotal_paise,
+            tax_paise=invoice.tax_paise,
+            total_paise=invoice.total_paise,
+            lines=lines_by_invoice[invoice.id],
+        )
+        for invoice in invoices
+    ]
+
+
+def purchase_invoice_out(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceOut:
+    return purchase_invoices_out(session, [invoice])[0]
+
+
+def purchase_returns_out(
+    session: Session, returns: list[PurchaseReturn]
+) -> list[PurchaseReturnOut]:
+    if not returns:
+        return []
+    return_ids = [item.id for item in returns]
+    line_rows = session.scalars(
+        select(PurchaseReturnLine)
+        .where(PurchaseReturnLine.return_id.in_(return_ids))
+        .order_by(PurchaseReturnLine.id)
+    ).all()
+    product_names = _product_names(session, {row.product_id for row in line_rows})
+    lines_by_return: dict[uuid.UUID, list[PurchaseReturnLineOut]] = {
+        return_id: [] for return_id in return_ids
+    }
+    for row in line_rows:
+        lines_by_return[row.return_id].append(
+            PurchaseReturnLineOut(
+                id=row.id,
+                invoice_line_id=row.invoice_line_id,
+                product_id=row.product_id,
+                product_name=product_names.get(row.product_id, ""),
+                batch_id=row.batch_id,
+                quantity_base=row.quantity_base,
+                line_total_paise=row.line_total_paise,
+                tax_amount_paise=row.tax_amount_paise,
+                total_paise=row.total_paise,
+            )
+        )
+    supplier_ids = {item.supplier_id for item in returns}
+    supplier_names: dict[uuid.UUID, str] = {}
+    if supplier_ids:
+        supplier_rows = session.scalars(select(Supplier).where(Supplier.id.in_(supplier_ids))).all()
+        supplier_names = {row.id: row.name for row in supplier_rows}
+    return [
+        PurchaseReturnOut(
+            id=item.id,
+            debit_note_no=item.debit_note_no,
+            supplier_id=item.supplier_id,
+            supplier_name=supplier_names.get(item.supplier_id, ""),
+            invoice_id=item.invoice_id,
+            return_date=item.return_date,
+            total_paise=item.total_paise,
+            reason=item.reason,
+            lines=lines_by_return[item.id],
+        )
+        for item in returns
+    ]
+
+
+def purchase_return_out(session: Session, item: PurchaseReturn) -> PurchaseReturnOut:
+    return purchase_returns_out(session, [item])[0]
+
+
+def supplier_ageing_out(item: SupplierAgeing, *, as_of: date) -> SupplierAgeingOut:
+    return SupplierAgeingOut(
+        supplier_id=item.supplier_id,
+        supplier_name=item.supplier_name,
+        outstanding_paise=item.outstanding_paise,
+        current_paise=item.current_paise,
+        days_31_60_paise=item.days_31_60_paise,
+        days_61_90_paise=item.days_61_90_paise,
+        over_90_paise=item.over_90_paise,
+        as_of=as_of,
+    )
 
 
 def duplicate_products_out(session: Session, products: list[Product]) -> list[DuplicateProductOut]:
