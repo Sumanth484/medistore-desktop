@@ -6,7 +6,6 @@ __pycache__/
 .venv/
 venv/
 env/
-.python-version
 .uv/
 .mypy_cache/
 .ruff_cache/
