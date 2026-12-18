@@ -55,6 +55,10 @@ ACTION_SUPPLIER_UPDATED = "supplier.updated"
 ACTION_PURCHASE_POSTED = "purchase.posted"
 ACTION_SUPPLIER_PAYMENT_RECORDED = "supplier_payment.recorded"
 ACTION_PURCHASE_RETURN_POSTED = "purchase_return.posted"
+ACTION_BILL_HELD = "sale.held"
+ACTION_BILL_HELD_UPDATED = "sale.held_updated"
+ACTION_BILL_DISCARDED = "sale.held_discarded"
+ACTION_SALE_FINALISED = "sale.finalised"
 
 
 @dataclass(frozen=True)

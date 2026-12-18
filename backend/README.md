@@ -118,6 +118,13 @@ from `backend/.env`.
 | `GET` | `/purchases/invoices/{id}` | One purchase invoice with lines (any signed-in user). |
 | `GET`/`POST` | `/purchases/returns` | List or post purchase returns with debit notes (write needs post purchases permission). |
 | `GET` | `/purchases/dues` | Supplier dues and ageing buckets (any signed-in user). `as_of` date filter. |
+| `POST` | `/sales/invoices` | Save and finalise a bill with payments (bill permission). Same `request_key` returns the first result. |
+| `GET` | `/sales/invoices` | List finalised bills. Filter by `from_date` and `to_date` (any signed-in user). |
+| `GET` | `/sales/invoices/{id}` | One bill with lines and payments (any signed-in user). |
+| `GET`/`POST` | `/sales/held-bills` | List or hold a bill without stock change (write needs bill permission). |
+| `PUT`/`DELETE` | `/sales/held-bills/{id}` | Change or discard a held bill (bill permission). |
+| `POST` | `/sales/held-bills/{id}/finalise` | Finalise a held bill with payments and optional supervisor sign-in (bill permission). |
+| `GET` | `/sales/h1-register` | Schedule H1 sales register rows. Filter by `from_date` and `to_date` (any signed-in user). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -208,6 +215,36 @@ them, and every change writes an audit entry with field names only.
   days from the invoice date. Payments and returns reduce the oldest invoice
   first.
 - Supplier reads are open to any signed-in user. Writes need `purchases.post`.
+
+## Billing and prescriptions
+
+- Prices are tax-inclusive: the MRP includes GST. A line discount lowers the
+  line amount, and the taxable value is back-calculated with half-up rounding.
+  The tax splits into CGST and SGST when the customer state matches the shop
+  state in `shop_profile` (or is empty). It goes to IGST when the states differ.
+- Each line picks the earliest-expiry batch with stock that is not expired on
+  the sale date (FEFO). Choosing another batch needs `batch_override_reason`.
+  The selling price cannot be above the batch MRP. Stock moves only when the
+  bill is finalised, as ledger type `sale`.
+- A finalised bill never changes. A held bill can be changed or discarded.
+  Finalising it gives an invoice number from the `sales_invoice` number series
+  for the financial year of the sale date.
+- `request_key` is unique on a bill. Sending the same key again returns the
+  first bill, so a double click never saves twice. Finalising a finalised bill
+  also returns the same invoice.
+- Payments can be split across modes: cash, card, upi, bank, cheque or other.
+  The payment rows must add up to the bill total.
+- Schedule H, H1 and X lines need the `sales.sell_scheduled` permission, the
+  prescriber name and the prescriber registration number. Schedule H1 and X
+  also need the patient name (stored as `customer_name`). A Cashier needs
+  another user with `sales.sell_scheduled` to approve a scheduled sale by
+  sign-in on finalise.
+- Discount limits use the role: Cashier 10%, Pharmacist 20%. Owner and Manager
+  have `sales.discount_above_limit` and no limit. A role without that
+  permission is also capped at 10% by default.
+- The Schedule H1 register lists finalised H1 lines with patient, prescriber,
+  quantity, batch and sale date.
+- Bill reads are open to any signed-in user. Writes need `sales.bill`.
 
 ## Audit log
 

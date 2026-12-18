@@ -8,6 +8,12 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.billing_schemas import (
+    H1RegisterRowOut,
+    SaleInvoiceOut,
+    SaleLineOut,
+    SalePaymentOut,
+)
 from app.api.catalogue_schemas import (
     DuplicateProductOut,
     ManufacturerOut,
@@ -41,6 +47,9 @@ from app.db.models import (
     PurchaseInvoiceLine,
     PurchaseReturn,
     PurchaseReturnLine,
+    SaleInvoice,
+    SaleInvoiceLine,
+    SalePayment,
     Salt,
     StockLedger,
     Supplier,
@@ -49,6 +58,7 @@ from app.db.models import (
     User,
 )
 from app.domain.auth import AuthContext, RolePermissions, role_name_for
+from app.domain.billing import H1RegisterRow
 from app.domain.purchases import SupplierAgeing
 
 
@@ -431,6 +441,115 @@ def supplier_ageing_out(item: SupplierAgeing, *, as_of: date) -> SupplierAgeingO
         over_90_paise=item.over_90_paise,
         as_of=as_of,
     )
+
+
+def sale_invoices_out(session: Session, invoices: list[SaleInvoice]) -> list[SaleInvoiceOut]:
+    if not invoices:
+        return []
+    invoice_ids = [invoice.id for invoice in invoices]
+    line_rows = session.scalars(
+        select(SaleInvoiceLine)
+        .where(SaleInvoiceLine.invoice_id.in_(invoice_ids))
+        .order_by(SaleInvoiceLine.position, SaleInvoiceLine.id)
+    ).all()
+    lines_by_invoice: dict[uuid.UUID, list[SaleLineOut]] = {
+        invoice_id: [] for invoice_id in invoice_ids
+    }
+    for row in line_rows:
+        lines_by_invoice[row.invoice_id].append(
+            SaleLineOut(
+                id=row.id,
+                product_id=row.product_id,
+                product_name=row.product_name,
+                batch_id=row.batch_id,
+                batch_no=row.batch_no,
+                expiry_date=row.expiry_date,
+                schedule=row.schedule,
+                hsn_code=row.hsn_code,
+                quantity_base=row.quantity_base,
+                mrp_paise=row.mrp_paise,
+                unit_price_paise=row.unit_price_paise,
+                discount_paise=row.discount_paise,
+                gst_rate_basis_points=row.gst_rate_basis_points,
+                gross_paise=row.gross_paise,
+                taxable_paise=row.taxable_paise,
+                tax_paise=row.tax_paise,
+                cgst_paise=row.cgst_paise,
+                sgst_paise=row.sgst_paise,
+                igst_paise=row.igst_paise,
+                total_paise=row.total_paise,
+                batch_override_reason=row.batch_override_reason,
+            )
+        )
+        payment_rows = session.scalars(
+            select(SalePayment)
+            .where(SalePayment.invoice_id.in_(invoice_ids))
+            .order_by(SalePayment.position, SalePayment.id)
+        ).all()
+    payments_by_invoice: dict[uuid.UUID, list[SalePaymentOut]] = {
+        invoice_id: [] for invoice_id in invoice_ids
+    }
+    for payment in payment_rows:
+        payments_by_invoice[payment.invoice_id].append(
+            SalePaymentOut(
+                id=payment.id,
+                mode=payment.mode,
+                amount_paise=payment.amount_paise,
+                reference=payment.reference,
+            )
+        )
+    return [
+        SaleInvoiceOut(
+            id=invoice.id,
+            invoice_no=invoice.invoice_no,
+            financial_year=invoice.financial_year,
+            status=invoice.status,
+            request_key=invoice.request_key,
+            sale_date=invoice.sale_date,
+            customer_name=invoice.customer_name,
+            customer_phone=invoice.customer_phone,
+            customer_state=invoice.customer_state,
+            prescriber_name=invoice.prescriber_name,
+            prescriber_reg_no=invoice.prescriber_reg_no,
+            prescription_ref=invoice.prescription_ref,
+            inter_state=invoice.inter_state,
+            gross_paise=invoice.gross_paise,
+            discount_paise=invoice.discount_paise,
+            taxable_paise=invoice.taxable_paise,
+            tax_paise=invoice.tax_paise,
+            cgst_paise=invoice.cgst_paise,
+            sgst_paise=invoice.sgst_paise,
+            igst_paise=invoice.igst_paise,
+            total_paise=invoice.total_paise,
+            supervisor_username=invoice.supervisor_username,
+            finalised_at=invoice.finalised_at,
+            lines=lines_by_invoice[invoice.id],
+            payments=payments_by_invoice[invoice.id],
+        )
+        for invoice in invoices
+    ]
+
+
+def sale_invoice_out(session: Session, invoice: SaleInvoice) -> SaleInvoiceOut:
+    return sale_invoices_out(session, [invoice])[0]
+
+
+def h1_register_rows_out(rows: list[H1RegisterRow]) -> list[H1RegisterRowOut]:
+    return [
+        H1RegisterRowOut(
+            invoice_id=row.invoice_id,
+            invoice_no=row.invoice_no,
+            sale_date=row.sale_date,
+            product_name=row.product_name,
+            batch_no=row.batch_no,
+            expiry_date=row.expiry_date,
+            quantity_base=row.quantity_base,
+            patient_name=row.patient_name,
+            prescriber_name=row.prescriber_name,
+            prescriber_reg_no=row.prescriber_reg_no,
+        )
+        for row in rows
+    ]
 
 
 def duplicate_products_out(session: Session, products: list[Product]) -> list[DuplicateProductOut]:

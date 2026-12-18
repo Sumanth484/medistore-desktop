@@ -438,3 +438,116 @@ class PurchaseReturnLine(Base):
     line_total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     tax_amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class SaleInvoice(Base):
+    __tablename__ = "sale_invoice"
+    __table_args__ = (
+        CheckConstraint("gross_paise >= 0", name="gross_non_negative"),
+        CheckConstraint("discount_paise >= 0", name="discount_non_negative"),
+        CheckConstraint("taxable_paise >= 0", name="taxable_non_negative"),
+        CheckConstraint("tax_paise >= 0", name="tax_non_negative"),
+        CheckConstraint("cgst_paise >= 0", name="cgst_non_negative"),
+        CheckConstraint("sgst_paise >= 0", name="sgst_non_negative"),
+        CheckConstraint("igst_paise >= 0", name="igst_non_negative"),
+        CheckConstraint("total_paise >= 0", name="total_non_negative"),
+        CheckConstraint("status IN ('held', 'finalised')", name="status_valid"),
+        UniqueConstraint("financial_year", "invoice_no", name="uq_sale_invoice_fy_invoice_no"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    invoice_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    financial_year: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    request_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="held")
+    sale_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    customer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    customer_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    customer_state: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    prescriber_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    prescriber_reg_no: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    prescription_ref: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    inter_state: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    gross_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    discount_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    taxable_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tax_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cgst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sgst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    igst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    supervisor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    supervisor_username: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    finalised_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    finalised_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class SaleInvoiceLine(Base):
+    __tablename__ = "sale_invoice_line"
+    __table_args__ = (
+        CheckConstraint("quantity_base > 0", name="quantity_positive"),
+        CheckConstraint("mrp_paise > 0", name="mrp_positive"),
+        CheckConstraint("unit_price_paise >= 0", name="unit_price_non_negative"),
+        CheckConstraint("discount_paise >= 0", name="discount_non_negative"),
+        CheckConstraint("discount_paise <= gross_paise", name="discount_within_gross"),
+        CheckConstraint(
+            "gst_rate_basis_points >= 0 AND gst_rate_basis_points <= 10000",
+            name="gst_rate_range",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sale_invoice.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("product.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("batch.id", ondelete="RESTRICT"), nullable=False
+    )
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    expiry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    schedule: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    hsn_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    quantity_base: Mapped[int] = mapped_column(Integer, nullable=False)
+    mrp_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    gst_rate_basis_points: Mapped[int] = mapped_column(Integer, nullable=False)
+    gross_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    taxable_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    tax_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    cgst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sgst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    igst_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    batch_override_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class SalePayment(Base):
+    __tablename__ = "sale_payment"
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="amount_positive"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sale_invoice.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
