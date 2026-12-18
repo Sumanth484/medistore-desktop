@@ -1,0 +1,272 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+import {
+  ApiError,
+  createHeldBill,
+  createSaleInvoice,
+  discardHeldBill,
+  finaliseHeldBill,
+  listBatchesForProduct,
+  listCustomers,
+  listHeldBills,
+  listH1Register,
+  listProducts,
+  listSaleInvoices,
+  listSaleReturns,
+  postSaleReturn,
+  type BatchOut,
+  type CustomerOut,
+  type H1RegisterRowOut,
+  type ProductOut,
+  type SaleInvoiceOut,
+  type SaleLineInput,
+  type SaleReturnOut,
+} from "./api";
+
+type Tab = "counter" | "held" | "invoices" | "h1" | "returns";
+type CartLine = SaleLineInput & { product_name: string; batch_no: string; expiry_date: string; mrp_paise: number };
+
+const requestKey = () => crypto.randomUUID();
+
+export default function Billing({ token }: { token: string }) {
+  const [tab, setTab] = useState<Tab>("counter");
+  const [products, setProducts] = useState<ProductOut[]>([]);
+  const [customers, setCustomers] = useState<CustomerOut[]>([]);
+  const [heldBills, setHeldBills] = useState<SaleInvoiceOut[]>([]);
+  const [invoices, setInvoices] = useState<SaleInvoiceOut[]>([]);
+  const [h1Rows, setH1Rows] = useState<H1RegisterRowOut[]>([]);
+  const [saleReturns, setSaleReturns] = useState<SaleReturnOut[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customerId, setCustomerId] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerState, setCustomerState] = useState("");
+  const [prescriberName, setPrescriberName] = useState("");
+  const [prescriberRegNo, setPrescriberRegNo] = useState("");
+  const [prescriptionRef, setPrescriptionRef] = useState("");
+  const [cashAmount, setCashAmount] = useState("");
+  const [upiAmount, setUpiAmount] = useState("");
+  const [cardAmount, setCardAmount] = useState("");
+  const [creditAmount, setCreditAmount] = useState("");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [supervisorUsername, setSupervisorUsername] = useState("");
+  const [supervisorPassword, setSupervisorPassword] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<ProductOut | null>(null);
+  const [selectedBatch, setSelectedBatch] = useState<BatchOut | null>(null);
+  const [sellQty, setSellQty] = useState("1");
+  const [batchOverrideReason, setBatchOverrideReason] = useState("");
+  const [salePrice, setSalePrice] = useState("");
+  const [availableBatches, setAvailableBatches] = useState<BatchOut[]>([]);
+
+  const [returnInvoiceId, setReturnInvoiceId] = useState("");
+  const [returnLineId, setReturnLineId] = useState("");
+  const [returnQty, setReturnQty] = useState("");
+  const [returnRestock, setReturnRestock] = useState(true);
+  const [returnReason, setReturnReason] = useState("");
+  const [refundMode, setRefundMode] = useState("cash");
+  const [refundReference, setRefundReference] = useState("");
+
+  useEffect(() => {
+    Promise.all([listProducts(token), listCustomers(token), listHeldBills(token), listSaleInvoices(token), listH1Register(token), listSaleReturns(token)])
+      .then(([productRows, customerRows, heldRows, invoiceRows, h1RowsResult, returnRows]) => {
+        setProducts(productRows); setCustomers(customerRows); setHeldBills(heldRows); setInvoices(invoiceRows); setH1Rows(h1RowsResult); setSaleReturns(returnRows);
+      })
+      .catch(handleError);
+  }, [token]);
+
+  useEffect(() => {
+    setError("");
+    if (tab === "held") listHeldBills(token).then(setHeldBills).catch(handleError);
+    if (tab === "invoices") listSaleInvoices(token).then(setInvoices).catch(handleError);
+    if (tab === "h1") listH1Register(token).then(setH1Rows).catch(handleError);
+    if (tab === "returns") listSaleReturns(token).then(setSaleReturns).catch(handleError);
+  }, [tab, token]);
+
+  function handleError(caught: unknown) {
+    setError(caught instanceof ApiError ? caught.detail : "Unable to load billing data");
+  }
+
+  const chooseProduct = async (product: ProductOut) => {
+    setSelectedProduct(product);
+    setSelectedBatch(null);
+    setError("");
+    try {
+      const batches = await listBatchesForProduct(token, product.id);
+      const sorted = [...batches].filter((batch) => !batch.is_quarantined).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
+      setAvailableBatches(sorted);
+      const fefo = sorted[0] ?? null;
+      setSelectedBatch(fefo);
+      setSalePrice(fefo ? (fefo.mrp_paise / 100).toFixed(2) : "");
+    } catch (caught) { handleError(caught); }
+  };
+
+  const addToCart = () => {
+    if (!selectedProduct || !selectedBatch) {
+      setError("Select a product and available batch");
+      return;
+    }
+    const quantity = Number(sellQty);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setError("Quantity must be a positive whole number");
+      return;
+    }
+    const override = selectedBatch.id !== availableBatches[0]?.id;
+    if (override && !batchOverrideReason.trim()) {
+      setError("A reason is required when choosing a batch other than FEFO");
+      return;
+    }
+    setCart((current) => [...current, {
+      product_id: selectedProduct.id,
+      product_name: selectedProduct.name,
+      batch_id: selectedBatch.id,
+      batch_no: selectedBatch.batch_no,
+      expiry_date: selectedBatch.expiry_date,
+      mrp_paise: selectedBatch.mrp_paise,
+      quantity_base: quantity,
+      unit_price_paise: Math.round(Number(salePrice || selectedBatch.mrp_paise / 100) * 100),
+      discount_paise: 0,
+      batch_override_reason: override ? batchOverrideReason.trim() : null,
+    }]);
+    setSelectedProduct(null); setSelectedBatch(null); setAvailableBatches([]); setSellQty("1"); setBatchOverrideReason(""); setSalePrice(""); setSearch("");
+  };
+
+  const cartTotal = cart.reduce((sum, line) => sum + Math.max(0, line.unit_price_paise - line.discount_paise) * line.quantity_base, 0);
+
+  const draftPayload = () => ({
+    sale_date: new Date().toISOString().slice(0, 10),
+    customer_id: customerId || null,
+    customer_name: customerName.trim() || null,
+    customer_phone: customerPhone.trim() || null,
+    customer_state: customerState.trim() || null,
+    prescriber_name: prescriberName.trim() || null,
+    prescriber_reg_no: prescriberRegNo.trim() || null,
+    prescription_ref: prescriptionRef.trim() || null,
+    lines: cart,
+  });
+
+  const paymentRows = () => {
+    const payments: { mode: string; amount_paise: number; reference: string | null }[] = [];
+    if (Number(cashAmount) > 0) payments.push({ mode: "cash", amount_paise: Math.round(Number(cashAmount) * 100), reference: paymentReference.trim() || null });
+    if (Number(upiAmount) > 0) payments.push({ mode: "upi", amount_paise: Math.round(Number(upiAmount) * 100), reference: paymentReference.trim() || null });
+    if (Number(cardAmount) > 0) payments.push({ mode: "card", amount_paise: Math.round(Number(cardAmount) * 100), reference: paymentReference.trim() || null });
+    if (Number(creditAmount) > 0) payments.push({ mode: "credit", amount_paise: Math.round(Number(creditAmount) * 100), reference: null });
+    return payments;
+  };
+
+  const resetSale = () => {
+    setCart([]); setCustomerId(""); setCustomerName(""); setCustomerPhone(""); setCustomerState(""); setPrescriberName(""); setPrescriberRegNo(""); setPrescriptionRef(""); setCashAmount(""); setUpiAmount(""); setCardAmount(""); setCreditAmount(""); setPaymentReference(""); setSupervisorUsername(""); setSupervisorPassword("");
+  };
+
+  const handleSave = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!cart.length) { setError("Add at least one item"); return; }
+    const payments = paymentRows();
+    const paid = payments.reduce((sum, payment) => sum + payment.amount_paise, 0);
+    if (paid !== cartTotal) { setError(`Payment total ₹${(paid / 100).toFixed(2)} does not equal bill total ₹${(cartTotal / 100).toFixed(2)}`); return; }
+    setBusy(true); setError("");
+    try {
+      await createSaleInvoice(token, { ...draftPayload(), request_key: requestKey(), payments, supervisor_username: supervisorUsername.trim() || null, supervisor_password: supervisorPassword || null });
+      resetSale();
+      setInvoices(await listSaleInvoices(token));
+      setTab("invoices");
+    } catch (caught) { handleError(caught); } finally { setBusy(false); }
+  };
+
+  const handleHold = async () => {
+    if (!cart.length) { setError("Add at least one item"); return; }
+    setBusy(true); setError("");
+    try {
+      await createHeldBill(token, { ...draftPayload(), request_key: requestKey() });
+      resetSale(); setHeldBills(await listHeldBills(token)); setTab("held");
+    } catch (caught) { handleError(caught); } finally { setBusy(false); }
+  };
+
+  const handleResumeHeld = (bill: SaleInvoiceOut) => {
+    setCustomerId(bill.customer_id ?? "");
+    setCustomerName(bill.customer_name ?? "");
+    setCustomerPhone(bill.customer_phone ?? "");
+    setCustomerState(bill.customer_state ?? "");
+    setPrescriberName(bill.prescriber_name ?? "");
+    setPrescriberRegNo(bill.prescriber_reg_no ?? "");
+    setPrescriptionRef(bill.prescription_ref ?? "");
+    setCart(bill.lines.map((line) => ({
+      product_id: line.product_id,
+      product_name: line.product_name,
+      batch_id: line.batch_id,
+      batch_no: line.batch_no,
+      expiry_date: line.expiry_date,
+      mrp_paise: line.mrp_paise,
+      quantity_base: line.quantity_base,
+      unit_price_paise: line.unit_price_paise,
+      discount_paise: line.discount_paise,
+      batch_override_reason: line.batch_override_reason,
+    })));
+    setTab("counter");
+  };
+
+  const handleFinaliseHeld = async (bill: SaleInvoiceOut) => {
+    const cashText = window.prompt(`Enter paid cash amount for ₹${(bill.total_paise / 100).toFixed(2)}. Use 0 for another payment mode.`, (bill.total_paise / 100).toFixed(2));
+    if (cashText == null) return;
+    const cashPaise = Math.round(Number(cashText) * 100);
+    if (cashPaise < 0) { setError("Payment amount cannot be negative"); return; }
+    if (cashPaise !== bill.total_paise) { setError("Held bill finalisation must receive the full amount; enter the full bill total as cash"); return; }
+    setBusy(true);
+    setError("");
+    try {
+      await finaliseHeldBill(token, bill.id, { payments: [{ mode: "cash", amount_paise: cashPaise, reference: null }], supervisor_username: null, supervisor_password: null });
+      setHeldBills(await listHeldBills(token));
+      setInvoices(await listSaleInvoices(token));
+      setTab("invoices");
+    } catch (caught) { handleError(caught); } finally { setBusy(false); }
+  };
+
+  const handleDiscardHeld = async (bill: SaleInvoiceOut) => {
+    setBusy(true); setError("");
+    try { await discardHeldBill(token, bill.id); setHeldBills(await listHeldBills(token)); } catch (caught) { handleError(caught); } finally { setBusy(false); }
+  };
+
+  const handlePostReturn = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      await postSaleReturn(token, { request_key: requestKey(), invoice_id: returnInvoiceId, return_date: new Date().toISOString().slice(0, 10), reason: returnReason.trim(), refund_mode: refundMode, refund_reference: refundReference.trim() || null, lines: [{ invoice_line_id: returnLineId, quantity_base: Number(returnQty), restock: returnRestock }] });
+      setReturnQty(""); setReturnReason(""); setRefundReference(""); setSaleReturns(await listSaleReturns(token));
+    } catch (caught) { handleError(caught); } finally { setBusy(false); }
+  };
+
+  const filteredProducts = products.filter((product) => product.name.toLowerCase().includes(search.toLowerCase())).slice(0, 12);
+
+  return (
+    <section>
+      <div className="mb-6"><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#76877f]">Billing</p><h1 className="mt-1 text-2xl font-semibold">Counter sales and returns</h1></div>
+      <div className="mb-5 flex border-b border-[#d9e0dc] overflow-x-auto">{([["counter", "New bill"], ["held", "Held bills"], ["invoices", "Invoices"], ["h1", "H1 register"], ["returns", "Returns"]] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`h-11 whitespace-nowrap border-b-2 px-4 text-sm font-bold ${tab === key ? "border-[#1f7252] text-[#17362b]" : "border-transparent text-[#617068]"}`}>{label}</button>)}</div>
+      {error && <p role="alert" className="mb-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
+
+      {tab === "counter" && (
+        <form onSubmit={handleSave} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="space-y-5">
+            <div className="border border-[#d9e0dc] bg-white p-4"><label className="text-sm font-semibold">Search or scan product<input value={search} onChange={(event) => setSearch(event.target.value)} autoFocus className="mt-2 h-11 w-full border border-[#bcc7c1] px-3 text-base" /></label>{search && <div className="mt-2 max-h-52 overflow-y-auto border border-[#e3e8e5]">{filteredProducts.map((product) => <button type="button" key={product.id} onClick={() => chooseProduct(product)} className="block w-full border-b border-[#edf0ee] px-3 py-2 text-left text-sm hover:bg-[#eef2ef]"><span className="font-bold">{product.name}</span>{product.schedule && <span className="ml-2 text-xs text-[#a33a32]">Schedule {product.schedule}</span>}</button>)}</div>}</div>
+
+            {selectedProduct && <div className="border border-[#d9e0dc] bg-white p-4"><div className="mb-3 flex items-center justify-between"><div><p className="text-xs text-[#617068]">Selected product</p><p className="font-bold">{selectedProduct.name}</p></div>{selectedProduct.schedule && <span className="border border-[#d6aaa4] bg-[#fff5f3] px-2 py-1 text-xs font-bold text-[#a33a32]">Schedule {selectedProduct.schedule}</span>}</div><div className="grid gap-3 md:grid-cols-4"><label className="text-sm font-semibold md:col-span-2">Batch<select value={selectedBatch?.id ?? ""} onChange={(event) => setSelectedBatch(availableBatches.find((batch) => batch.id === event.target.value) ?? null)} className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3"><option value="">Select batch</option>{availableBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.batch_no} - exp {batch.expiry_date} - {batch.qty_on_hand} units</option>)}</select></label><label className="text-sm font-semibold">Quantity<input type="number" min="1" value={sellQty} onChange={(event) => setSellQty(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label><label className="text-sm font-semibold">Sale price ₹<input type="number" min="0" step="0.01" value={salePrice} onChange={(event) => setSalePrice(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label>{selectedBatch?.id !== availableBatches[0]?.id && <label className="text-sm font-semibold md:col-span-4">Batch override reason<input value={batchOverrideReason} onChange={(event) => setBatchOverrideReason(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label>}</div><button type="button" onClick={addToCart} className="mt-4 h-10 bg-[#1f7252] px-4 text-sm font-bold text-white">Add to bill</button></div>}
+
+            <div className="border border-[#d9e0dc] bg-white"><table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3"></th></tr></thead><tbody>{cart.map((line, index) => <tr key={`${line.product_id}-${index}`} className="border-t border-[#e7ece9]"><td className="px-4 py-3 font-bold">{line.product_name}</td><td className="px-4 py-3">{line.batch_no}<div className="text-xs text-[#617068]">Exp {line.expiry_date}</div></td><td className="px-4 py-3">{line.quantity_base}</td><td className="px-4 py-3">₹{((line.unit_price_paise - line.discount_paise) * line.quantity_base / 100).toFixed(2)}</td><td className="px-4 py-3"><button type="button" onClick={() => setCart((current) => current.filter((_, lineIndex) => lineIndex !== index))} className="text-xs font-bold text-[#a33a32]">Remove</button></td></tr>)}</tbody></table>{!cart.length && <p className="px-4 py-8 text-center text-sm text-[#617068]">No items added</p>}</div>
+          </div>
+
+          <aside className="border border-[#d9e0dc] bg-white p-4 h-fit"><h2 className="mb-4 font-bold">Bill details</h2><div className="space-y-3"><label className="block text-sm font-semibold">Customer<select value={customerId} onChange={(event) => { setCustomerId(event.target.value); const customer = customers.find((item) => item.id === event.target.value); if (customer) { setCustomerName(customer.name); setCustomerPhone(customer.phone); } }} className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3"><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label><div className="grid grid-cols-2 gap-2"><label className="text-xs font-bold">Customer name<input value={customerName} onChange={(event) => setCustomerName(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><label className="text-xs font-bold">Phone<input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label></div><label className="block text-xs font-bold">State<input value={customerState} onChange={(event) => setCustomerState(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><div className="border-t border-[#e3e8e5] pt-3"><p className="mb-2 text-xs font-bold uppercase text-[#617068]">Prescription</p><label className="block text-xs font-bold">Prescriber<input value={prescriberName} onChange={(event) => setPrescriberName(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><div className="mt-2 grid grid-cols-2 gap-2"><label className="text-xs font-bold">Reg. no.<input value={prescriberRegNo} onChange={(event) => setPrescriberRegNo(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><label className="text-xs font-bold">Prescription ref.<input value={prescriptionRef} onChange={(event) => setPrescriptionRef(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label></div></div><div className="border-t border-[#e3e8e5] pt-3"><p className="text-sm font-bold">Payments</p><div className="mt-2 grid grid-cols-2 gap-2"><label className="text-xs font-bold">Cash ₹<input type="number" min="0" step="0.01" value={cashAmount} onChange={(event) => setCashAmount(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><label className="text-xs font-bold">UPI ₹<input type="number" min="0" step="0.01" value={upiAmount} onChange={(event) => setUpiAmount(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><label className="text-xs font-bold">Card ₹<input type="number" min="0" step="0.01" value={cardAmount} onChange={(event) => setCardAmount(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label><label className="text-xs font-bold">Credit ₹<input type="number" min="0" step="0.01" value={creditAmount} onChange={(event) => setCreditAmount(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label></div><label className="mt-2 block text-xs font-bold">UPI/card reference<input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} className="mt-1 h-9 w-full border border-[#bcc7c1] px-2" /></label></div>{cart.some((line) => products.find((product) => product.id === line.product_id)?.schedule) && <div className="border-t border-[#e3e8e5] pt-3"><p className="mb-2 text-xs font-bold uppercase text-[#617068]">Supervisor approval</p><div className="grid grid-cols-2 gap-2"><input value={supervisorUsername} onChange={(event) => setSupervisorUsername(event.target.value)} placeholder="Username" className="h-9 border border-[#bcc7c1] px-2 text-xs" /><input type="password" value={supervisorPassword} onChange={(event) => setSupervisorPassword(event.target.value)} placeholder="Password" className="h-9 border border-[#bcc7c1] px-2 text-xs" /></div></div>}</div><div className="mt-5 flex items-end justify-between border-t border-[#d9e0dc] pt-4"><span className="text-sm font-bold">Total</span><span className="text-2xl font-bold">₹{(cartTotal / 100).toFixed(2)}</span></div><div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={handleHold} disabled={busy} className="h-11 border border-[#bcc7c1] bg-white text-sm font-bold">Hold</button><button type="submit" disabled={busy || !cart.length} className="h-11 bg-[#1f7252] text-sm font-bold text-white">Save & print</button></div></aside>
+        </form>
+      )}
+
+      {tab === "held" && <div className="grid gap-3 md:grid-cols-2">{heldBills.map((bill) => <article key={bill.id} className="border border-[#d9e0dc] bg-white p-4"><div className="flex justify-between"><div><p className="font-bold">Held bill</p><p className="text-sm text-[#617068]">{bill.customer_name ?? "Walk-in"}</p></div><p className="font-bold">₹{(bill.total_paise / 100).toFixed(2)}</p></div><div className="mt-4 flex gap-2"><button type="button" onClick={() => handleResumeHeld(bill)} disabled={busy} className="h-9 border border-[#bcc7c1] bg-white px-3 text-sm font-bold">Resume</button><button type="button" onClick={() => handleFinaliseHeld(bill)} disabled={busy} className="h-9 bg-[#1f7252] px-3 text-sm font-bold text-white">Finalise cash</button><button type="button" onClick={() => handleDiscardHeld(bill)} disabled={busy} className="h-9 border border-[#bcc7c1] px-3 text-sm font-bold">Discard</button></div></article>)}</div>}
+
+      {tab === "invoices" && <div className="overflow-x-auto border border-[#d9e0dc] bg-white"><table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Total</th></tr></thead><tbody>{invoices.filter((invoice) => invoice.status === "finalised").map((invoice) => <tr key={invoice.id} className="border-t border-[#e7ece9]"><td className="px-4 py-3 font-bold">{invoice.invoice_no}</td><td className="px-4 py-3">{invoice.customer_name ?? "Walk-in"}</td><td className="px-4 py-3">{invoice.sale_date}</td><td className="px-4 py-3">{invoice.status}</td><td className="px-4 py-3 font-bold">₹{(invoice.total_paise / 100).toFixed(2)}</td></tr>)}</tbody></table></div>}
+
+      {tab === "h1" && <div className="overflow-x-auto border border-[#d9e0dc] bg-white"><table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Medicine</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Prescriber</th></tr></thead><tbody>{h1Rows.map((row, index) => <tr key={`${row.invoice_id}-${index}`} className="border-t border-[#e7ece9]"><td className="px-4 py-3 font-bold">{row.invoice_no}</td><td className="px-4 py-3">{row.sale_date}</td><td className="px-4 py-3">{row.product_name}</td><td className="px-4 py-3">{row.batch_no}</td><td className="px-4 py-3">{row.quantity_base}</td><td className="px-4 py-3">{row.prescriber_name ?? "-"}<div className="text-xs text-[#617068]">{row.prescriber_reg_no ?? ""}</div></td></tr>)}</tbody></table></div>}
+
+      {tab === "returns" && <><form onSubmit={handlePostReturn} className="mb-5 border border-[#d9e0dc] bg-white p-5"><div className="grid gap-4 md:grid-cols-4"><label className="text-sm font-semibold">Invoice<select value={returnInvoiceId} onChange={(event) => setReturnInvoiceId(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3"><option value="">Select invoice</option>{invoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoice_no}</option>)}</select></label><label className="text-sm font-semibold">Line<select value={returnLineId} onChange={(event) => setReturnLineId(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3"><option value="">Select line</option>{invoices.find((invoice) => invoice.id === returnInvoiceId)?.lines.map((line) => <option key={line.id} value={line.id}>{line.product_name} - {line.batch_no}</option>)}</select></label><label className="text-sm font-semibold">Quantity<input type="number" min="1" value={returnQty} onChange={(event) => setReturnQty(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label><label className="text-sm font-semibold">Refund mode<select value={refundMode} onChange={(event) => setRefundMode(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Credit</option></select></label><label className="text-sm font-semibold md:col-span-2">Reason<input value={returnReason} onChange={(event) => setReturnReason(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label><label className="text-sm font-semibold">Refund reference<input value={refundReference} onChange={(event) => setRefundReference(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label><label className="flex h-10 items-end pb-2 text-sm"><input type="checkbox" checked={returnRestock} onChange={(event) => setReturnRestock(event.target.checked)} className="mr-2" />Restock as saleable</label></div><button type="submit" disabled={busy || !returnInvoiceId || !returnLineId} className="mt-5 h-10 bg-[#1f7252] px-4 text-sm font-bold text-white">Post return</button></form><div className="overflow-x-auto border border-[#d9e0dc] bg-white"><table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Credit note</th><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Reason</th><th className="px-4 py-3">Total</th></tr></thead><tbody>{saleReturns.map((item) => <tr key={item.id} className="border-t border-[#e7ece9]"><td className="px-4 py-3 font-bold">{item.credit_note_no}</td><td className="px-4 py-3">{item.invoice_no}</td><td className="px-4 py-3">{item.return_date}</td><td className="px-4 py-3">{item.reason}</td><td className="px-4 py-3 font-bold">₹{(item.total_paise / 100).toFixed(2)}</td></tr>)}</tbody></table></div></>}
+    </section>
+  );
+}

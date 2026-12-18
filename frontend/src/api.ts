@@ -1,0 +1,444 @@
+export type UserInfo = {
+  id: string;
+  username: string;
+  full_name: string;
+  role: string;
+  permissions: string[];
+  must_change_password: boolean;
+};
+
+export type LoginResponse = {
+  token: string;
+  expires_at: string;
+  user: UserInfo;
+};
+
+export type UserOut = {
+  id: string;
+  username: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+  must_change_password: boolean;
+  failed_login_count: number;
+  locked_until: string | null;
+  last_login_at: string | null;
+  created_at: string;
+};
+
+export type RoleOut = {
+  id: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  permissions: string[];
+};
+
+export type AuditEntryOut = {
+  seq: number;
+  id: string;
+  created_at: string;
+  username: string | null;
+  action: string;
+  entity_type: string | null;
+  summary: string;
+  detail: string | null;
+};
+
+export type AuditVerifyResponse = {
+  valid: boolean;
+  entries: number;
+  broken_at_seq: number | null;
+  head_hash: string;
+};
+
+export type ManufacturerOut = { id: string; name: string; is_active: boolean };
+export type SaltOut = { id: string; name: string; is_active: boolean };
+export type PackUnitOut = { id: string; product_id: string; name: string; factor: number; barcode: string | null };
+export type ProductSaltOut = { salt_id: string; salt_name: string; strength: string };
+export type ProductOut = {
+  id: string;
+  name: string;
+  product_type: "medicine" | "other";
+  manufacturer_id: string | null;
+  manufacturer_name: string | null;
+  base_unit: string;
+  hsn_code: string | null;
+  schedule: string | null;
+  gst_rate_basis_points: number;
+  is_active: boolean;
+  salts: ProductSaltOut[];
+  pack_units: PackUnitOut[];
+};
+export type DuplicateProductOut = { id: string; name: string; manufacturer_name: string | null; is_active: boolean };
+export type BatchOut = {
+  id: string;
+  product_id: string;
+  product_name: string;
+  batch_no: string;
+  expiry_date: string;
+  mrp_paise: number;
+  purchase_rate_paise: number;
+  qty_on_hand: number;
+  rack: string | null;
+  is_quarantined: boolean;
+  quarantine_reason: string | null;
+  quarantined_at: string | null;
+};
+export type LedgerOut = {
+  id: string;
+  product_id: string;
+  product_name: string;
+  batch_id: string;
+  batch_no: string;
+  movement_type: string;
+  quantity_delta: number;
+  balance_after: number;
+  reference_type: string | null;
+  reference_id: string | null;
+  reason: string | null;
+  created_at: string;
+};
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  if (options.body) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(`/api${path}`, { ...options, headers });
+  if (response.status === 204) return undefined as T;
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = typeof body?.detail === "string" ? body.detail : "Request failed";
+    throw new ApiError(response.status, detail);
+  }
+  return body as T;
+}
+
+export function login(username: string, password: string) {
+  return request<LoginResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function getCurrentUser(token: string) {
+  return request<UserInfo>("/auth/me", {}, token);
+}
+
+export function unlock(token: string, password: string) {
+  return request<UserInfo>("/auth/unlock", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  }, token);
+}
+
+export function logout(token: string) {
+  return request<void>("/auth/logout", { method: "POST" }, token);
+}
+
+export function setupOwner(username: string, fullName: string, password: string) {
+  return request<UserOut>("/setup/owner", {
+    method: "POST",
+    body: JSON.stringify({ username, full_name: fullName, password }),
+  });
+}
+
+export function listUsers(token: string) {
+  return request<UserOut[]>("/users", {}, token);
+}
+
+export function createUser(
+  token: string,
+  username: string,
+  fullName: string,
+  password: string,
+  role: string,
+  mustChangePassword: boolean,
+) {
+  return request<UserOut>("/users", {
+    method: "POST",
+    body: JSON.stringify({
+      username,
+      full_name: fullName,
+      password,
+      role,
+      must_change_password: mustChangePassword,
+    }),
+  }, token);
+}
+
+export function updateUser(
+  token: string,
+  userId: string,
+  changes: { full_name?: string; role?: string; is_active?: boolean },
+) {
+  return request<UserOut>(`/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  }, token);
+}
+
+export function resetPassword(token: string, userId: string, newPassword: string) {
+  return request<UserOut>(`/users/${userId}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  }, token);
+}
+
+export function unlockUser(token: string, userId: string) {
+  return request<UserOut>(`/users/${userId}/unlock`, { method: "POST" }, token);
+}
+
+export function listRoles(token: string) {
+  return request<RoleOut[]>("/roles", {}, token);
+}
+
+export function updateRolePermissions(token: string, roleId: string, permissions: string[]) {
+  return request<RoleOut>(`/roles/${roleId}/permissions`, {
+    method: "PUT",
+    body: JSON.stringify({ permissions }),
+  }, token);
+}
+
+export function listAudit(token: string, limit = 50) {
+  return request<AuditEntryOut[]>(`/audit?limit=${limit}`, {}, token);
+}
+
+export function verifyAudit(token: string) {
+  return request<AuditVerifyResponse>("/audit/verify", {}, token);
+}
+
+export function listManufacturers(token: string) {
+  return request<ManufacturerOut[]>("/catalogue/manufacturers", {}, token);
+}
+export function createManufacturer(token: string, name: string) {
+  return request<ManufacturerOut>("/catalogue/manufacturers", { method: "POST", body: JSON.stringify({ name }) }, token);
+}
+export function listSalts(token: string) {
+  return request<SaltOut[]>("/catalogue/salts", {}, token);
+}
+export function createSalt(token: string, name: string) {
+  return request<SaltOut>("/catalogue/salts", { method: "POST", body: JSON.stringify({ name }) }, token);
+}
+export function listProducts(token: string, search = "") {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+  return request<ProductOut[]>(`/catalogue/products${query}`, {}, token);
+}
+export function duplicateCheck(token: string, name: string) {
+  return request<DuplicateProductOut[]>(`/catalogue/products/duplicate-check?name=${encodeURIComponent(name)}`, {}, token);
+}
+export function createProduct(token: string, payload: {
+  name: string;
+  product_type: "medicine" | "other";
+  manufacturer_id: string | null;
+  base_unit: string;
+  hsn_code: string | null;
+  schedule: string | null;
+  gst_rate_basis_points: number;
+  salts: { salt_id: string; strength: string }[];
+  pack_units: { name: string; factor: number; barcode: string | null }[];
+}) {
+  return request<ProductOut>("/catalogue/products", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function updateProduct(token: string, productId: string, payload: Partial<{
+  name: string;
+  manufacturer_id: string | null;
+  base_unit: string;
+  hsn_code: string | null;
+  schedule: string | null;
+  gst_rate_basis_points: number;
+  is_active: boolean;
+  salts: { salt_id: string; strength: string }[];
+}>) {
+  return request<ProductOut>(`/catalogue/products/${productId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function addPackUnit(token: string, productId: string, payload: { name: string; factor: number; barcode: string | null }) {
+  return request<PackUnitOut>(`/catalogue/products/${productId}/pack-units`, { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listBatches(token: string, search = "") {
+  const query = search ? `?search=${encodeURIComponent(search)}&in_stock_only=false` : "";
+  return request<BatchOut[]>(`/stock/batches${query}`, {}, token);
+}
+export function createBatch(token: string, payload: {
+  product_id: string;
+  batch_no: string;
+  expiry_date: string;
+  mrp_paise: number;
+  purchase_rate_paise: number;
+  opening_qty_base: number;
+  rack: string | null;
+}) {
+  return request<BatchOut>("/stock/batches", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function updateBatch(token: string, batchId: string, payload: { mrp_paise?: number; purchase_rate_paise?: number; rack?: string | null }) {
+  return request<BatchOut>(`/stock/batches/${batchId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function adjustStock(token: string, payload: { batch_id: string; quantity_delta: number; reason: string; reason_code: string }) {
+  return request<LedgerOut>("/stock/adjustments", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function quarantineBatch(token: string, batchId: string, reason: string) {
+  return request<BatchOut>(`/stock/batches/${batchId}/quarantine`, { method: "POST", body: JSON.stringify({ reason }) }, token);
+}
+export function releaseBatch(token: string, batchId: string, note: string) {
+  return request<BatchOut>(`/stock/batches/${batchId}/release`, { method: "POST", body: JSON.stringify({ note }) }, token);
+}
+export function listLedger(token: string, limit = 100) {
+  return request<LedgerOut[]>(`/stock/ledger?limit=${limit}`, {}, token);
+}
+
+export type SupplierOut = { id: string; name: string; phone: string | null; gstin: string | null; address: string | null; is_active: boolean; balance_paise: number };
+export type PurchaseInvoiceLineOut = { id: string; product_id: string; product_name: string; batch_id: string; batch_no: string; expiry_date: string; quantity_base: number; free_qty_base: number; purchase_rate_paise: number; gst_rate_basis_points: number; line_total_paise: number; tax_amount_paise: number; total_paise: number; effective_cost_paise: number };
+export type PurchaseInvoiceOut = { id: string; invoice_no: string; supplier_id: string; supplier_name: string; supplier_invoice_no: string; invoice_date: string; subtotal_paise: number; tax_paise: number; total_paise: number; lines: PurchaseInvoiceLineOut[] };
+export type SupplierPaymentOut = { id: string; supplier_id: string; amount_paise: number; paid_on: string; mode: string; reference: string | null; note: string | null };
+export type SupplierAgeingOut = { supplier_id: string; supplier_name: string; outstanding_paise: number; current_paise: number; days_31_60_paise: number; days_61_90_paise: number; over_90_paise: number; as_of: string };
+export type PurchaseReturnLineOut = { id: string; invoice_line_id: string; product_id: string; product_name: string; batch_id: string; quantity_base: number; line_total_paise: number; tax_amount_paise: number; total_paise: number };
+export type PurchaseReturnOut = { id: string; debit_note_no: string; supplier_id: string; supplier_name: string; invoice_id: string; return_date: string; total_paise: number; reason: string; lines: PurchaseReturnLineOut[] };
+
+export function listSuppliers(token: string, search = "") {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+  return request<SupplierOut[]>(`/suppliers${query}`, {}, token);
+}
+export function createSupplier(token: string, payload: { name: string; phone: string | null; gstin: string | null; address: string | null }) {
+  return request<SupplierOut>("/suppliers", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function updateSupplier(token: string, supplierId: string, payload: Partial<{ name: string; phone: string | null; gstin: string | null; address: string | null; is_active: boolean }>) {
+  return request<SupplierOut>(`/suppliers/${supplierId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function listPurchaseInvoices(token: string) {
+  return request<PurchaseInvoiceOut[]>("/purchases/invoices", {}, token);
+}
+export function postPurchaseInvoice(token: string, payload: { supplier_id: string; supplier_invoice_no: string; invoice_date: string; lines: { product_id: string; batch_no: string; expiry_date: string; mrp_paise: number; quantity_base: number; free_qty_base: number; purchase_rate_paise: number; gst_rate_basis_points: number }[] }) {
+  return request<PurchaseInvoiceOut>("/purchases/invoices", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listPurchaseReturns(token: string) {
+  return request<PurchaseReturnOut[]>("/purchases/returns", {}, token);
+}
+export function postPurchaseReturn(token: string, payload: { invoice_id: string; return_date: string; reason: string; lines: { invoice_line_id: string; quantity_base: number }[] }) {
+  return request<PurchaseReturnOut>("/purchases/returns", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function recordSupplierPayment(token: string, supplierId: string, payload: { amount_paise: number; paid_on: string; mode: string; reference: string | null; note: string | null }) {
+  return request<SupplierPaymentOut>(`/suppliers/${supplierId}/payments`, { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listSupplierPayments(token: string, supplierId: string) {
+  return request<SupplierPaymentOut[]>(`/suppliers/${supplierId}/payments`, {}, token);
+}
+export function supplierDues(token: string) {
+  return request<SupplierAgeingOut[]>("/purchases/dues", {}, token);
+}
+
+export type SaleLineOut = { id: string; product_id: string; product_name: string; batch_id: string; batch_no: string; expiry_date: string; schedule: string | null; hsn_code: string | null; quantity_base: number; mrp_paise: number; unit_price_paise: number; discount_paise: number; gst_rate_basis_points: number; gross_paise: number; taxable_paise: number; tax_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; total_paise: number; batch_override_reason: string | null };
+export type SalePaymentOut = { id: string; mode: string; amount_paise: number; reference: string | null };
+export type SaleInvoiceOut = { id: string; invoice_no: string | null; financial_year: string | null; status: string; request_key: string; customer_id: string | null; sale_date: string; customer_name: string | null; customer_phone: string | null; customer_state: string | null; prescriber_name: string | null; prescriber_reg_no: string | null; prescription_ref: string | null; inter_state: boolean; gross_paise: number; discount_paise: number; taxable_paise: number; tax_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; total_paise: number; paid_paise: number; supervisor_username: string | null; finalised_at: string | null; lines: SaleLineOut[]; payments: SalePaymentOut[] };
+export type H1RegisterRowOut = { invoice_id: string; invoice_no: string; sale_date: string; product_name: string; batch_no: string; expiry_date: string; quantity_base: number; patient_name: string | null; prescriber_name: string | null; prescriber_reg_no: string | null };
+export type SaleReturnOut = { id: string; credit_note_no: string; invoice_id: string; invoice_no: string; return_date: string; reason: string; refund_mode: string; refund_reference: string | null; total_paise: number; lines: { id: string; invoice_line_id: string; product_id: string; product_name: string; batch_id: string; batch_no: string; quantity_base: number; restock: boolean; gst_rate_basis_points: number; taxable_paise: number; tax_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; total_paise: number }[] };
+export type CustomerOut = { id: string; name: string; phone: string; credit_limit_paise: number; balance_paise: number; available_credit_paise: number; is_active: boolean };
+export type CustomerLedgerOut = { id: string; customer_id: string; entry_type: string; entry_date: string; amount_paise: number; balance_after: number; reference_type: string | null; reference_id: string | null; note: string | null; created_at: string };
+export type CustomerAgeingOut = { customer_id: string; customer_name: string; phone: string; outstanding_paise: number; current_paise: number; days_31_60_paise: number; days_61_90_paise: number; over_90_paise: number; as_of: string };
+
+export type SaleLineInput = { product_id: string; batch_id: string | null; quantity_base: number; unit_price_paise: number; discount_paise: number; batch_override_reason: string | null };
+export type SalePaymentInput = { mode: string; amount_paise: number; reference: string | null };
+
+export function listBatchesForProduct(token: string, productId: string) {
+  return request<BatchOut[]>(`/stock/batches?product_id=${encodeURIComponent(productId)}&in_stock_only=true`, {}, token);
+}
+export function createSaleInvoice(token: string, payload: { sale_date: string | null; customer_id: string | null; customer_name: string | null; customer_phone: string | null; customer_state: string | null; prescriber_name: string | null; prescriber_reg_no: string | null; prescription_ref: string | null; lines: SaleLineInput[]; payments: SalePaymentInput[]; request_key: string; supervisor_username: string | null; supervisor_password: string | null }) {
+  return request<SaleInvoiceOut>("/sales/invoices", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listSaleInvoices(token: string) {
+  return request<SaleInvoiceOut[]>("/sales/invoices", {}, token);
+}
+export function getSaleInvoice(token: string, invoiceId: string) {
+  return request<SaleInvoiceOut>(`/sales/invoices/${invoiceId}`, {}, token);
+}
+export function createHeldBill(token: string, payload: { sale_date: string | null; customer_id: string | null; customer_name: string | null; customer_phone: string | null; customer_state: string | null; prescriber_name: string | null; prescriber_reg_no: string | null; prescription_ref: string | null; lines: SaleLineInput[]; request_key: string }) {
+  return request<SaleInvoiceOut>("/sales/held-bills", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listHeldBills(token: string) {
+  return request<SaleInvoiceOut[]>("/sales/held-bills", {}, token);
+}
+export function finaliseHeldBill(token: string, billId: string, payload: { payments: SalePaymentInput[]; supervisor_username: string | null; supervisor_password: string | null }) {
+  return request<SaleInvoiceOut>(`/sales/held-bills/${billId}/finalise`, { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function discardHeldBill(token: string, billId: string) {
+  return request<void>(`/sales/held-bills/${billId}`, { method: "DELETE" }, token);
+}
+export function listH1Register(token: string) {
+  return request<H1RegisterRowOut[]>("/sales/h1-register", {}, token);
+}
+export function postSaleReturn(token: string, payload: { request_key: string; invoice_id: string; return_date: string | null; reason: string; refund_mode: string; refund_reference: string | null; lines: { invoice_line_id: string; quantity_base: number; restock: boolean }[] }) {
+  return request<SaleReturnOut>("/sales/returns", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function listSaleReturns(token: string) {
+  return request<SaleReturnOut[]>("/sales/returns", {}, token);
+}
+export function listCustomers(token: string, search = "") {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+  return request<CustomerOut[]>(`/customers${query}`, {}, token);
+}
+export function createCustomer(token: string, payload: { name: string; phone: string; credit_limit_paise: number }) {
+  return request<CustomerOut>("/customers", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function updateCustomer(token: string, customerId: string, payload: Partial<{ name: string; phone: string; credit_limit_paise: number; is_active: boolean }>) {
+  return request<CustomerOut>(`/customers/${customerId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function recordCustomerPayment(token: string, customerId: string, payload: { amount_paise: number; received_on: string; mode: string; reference: string | null; note: string | null }) {
+  return request<{ id: string }>(`/customers/${customerId}/payments`, { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function customerLedger(token: string, customerId: string) {
+  return request<CustomerLedgerOut[]>(`/customers/${customerId}/ledger`, {}, token);
+}
+export function customerAgeing(token: string) {
+  return request<CustomerAgeingOut[]>("/customers/ageing", {}, token);
+}
+
+export type CashShiftOut = { id: string; counter_name: string; status: string; opening_float_paise: number; opened_by: string | null; opened_by_username: string | null; opened_at: string; closed_by: string | null; closed_by_username: string | null; closed_at: string | null; cash_sales_paise: number; cash_refunds_paise: number; expenses_paise: number; withdrawals_paise: number; expected_cash_paise: number | null; counted_cash_paise: number | null; difference_paise: number | null; closing_note: string | null };
+export type CashMovementOut = { id: string; shift_id: string; movement_type: string; amount_paise: number; happened_at: string; reason: string; reference: string | null };
+
+export function listCashShifts(token: string) { return request<CashShiftOut[]>("/cash-shifts", {}, token); }
+export function getCurrentCashShift(token: string) { return request<CashShiftOut>("/cash-shifts/current", {}, token); }
+export function openCashShift(token: string, counterName: string, openingFloatPaise: number) { return request<CashShiftOut>("/cash-shifts", { method: "POST", body: JSON.stringify({ counter_name: counterName, opening_float_paise: openingFloatPaise }) }, token); }
+export function closeCashShift(token: string, shiftId: string, countedCashPaise: number, closingNote: string | null) { return request<CashShiftOut>(`/cash-shifts/${shiftId}/close`, { method: "POST", body: JSON.stringify({ counted_cash_paise: countedCashPaise, closing_note: closingNote }) }, token); }
+export function listCashMovements(token: string, shiftId: string) { return request<CashMovementOut[]>(`/cash-shifts/${shiftId}/movements`, {}, token); }
+export function recordCashMovement(token: string, shiftId: string, movementType: "expense" | "withdrawal", amountPaise: number, reason: string, reference: string | null) { return request<CashMovementOut>(`/cash-shifts/${shiftId}/movements`, { method: "POST", body: JSON.stringify({ movement_type: movementType, amount_paise: amountPaise, reason, reference }) }, token); }
+
+export type StockCountLineOut = { id: string; batch_id: string; product_id: string; product_name: string; batch_no: string; expiry_date: string | null; rack: string | null; system_qty_base: number; counted_qty_base: number | null; difference_qty_base: number | null };
+export type StockCountOut = { id: string; rack: string; status: string; note: string | null; created_at: string; difference_units: number; difference_value_paise: number; lines: StockCountLineOut[] };
+export type RecallResultOut = { query: string; batches: BatchOut[]; purchases: { invoice_no: string; supplier_name: string; supplier_invoice_no: string; invoice_date: string; product_id: string; product_name: string; batch_no: string; expiry_date: string; quantity_base: number; free_qty_base: number }[]; sales: { invoice_no: string; sale_date: string; product_id: string; product_name: string; batch_no: string; expiry_date: string; quantity_base: number; customer_name: string | null; customer_phone: string | null }[] };
+
+export function listStockCounts(token: string) { return request<StockCountOut[]>("/stock/counts", {}, token); }
+export function createStockCount(token: string, rack: string, note: string | null) { return request<StockCountOut>("/stock/counts", { method: "POST", body: JSON.stringify({ rack, note }) }, token); }
+export function getStockCount(token: string, countId: string) { return request<StockCountOut>(`/stock/counts/${countId}`, {}, token); }
+export function recordStockCount(token: string, countId: string, lines: { line_id: string; counted_qty_base: number }[]) { return request<StockCountOut>(`/stock/counts/${countId}/counts`, { method: "PUT", body: JSON.stringify({ lines }) }, token); }
+export function reviewStockCount(token: string, countId: string) { return request<StockCountOut>(`/stock/counts/${countId}/review`, { method: "POST" }, token); }
+export function reconcileStockCount(token: string, countId: string) { return request<StockCountOut>(`/stock/counts/${countId}/reconcile`, { method: "POST" }, token); }
+export function batchRecall(token: string, batchNo: string) { return request<RecallResultOut>(`/stock/recall?batch_no=${encodeURIComponent(batchNo)}`, {}, token); }
+
+export type TaxRateOut = { id: string; name: string; rate_basis_points: number; effective_from: string; effective_to: string | null };
+export type NumberSeriesOut = { id: string; doc_type: string; financial_year: string; prefix: string; next_number: number; width: number };
+export function listTaxRates(token: string) { return request<TaxRateOut[]>("/catalogue/tax-rates", {}, token); }
+export function createTaxRate(token: string, payload: { name: string; rate_basis_points: number; effective_from: string; effective_to: string | null }) { return request<TaxRateOut>("/catalogue/tax-rates", { method: "POST", body: JSON.stringify(payload) }, token); }
+export function updateTaxRate(token: string, rateId: string, payload: { name?: string; effective_to?: string | null }) { return request<TaxRateOut>(`/catalogue/tax-rates/${rateId}`, { method: "PATCH", body: JSON.stringify(payload) }, token); }
+export function listNumberSeries(token: string) { return request<NumberSeriesOut[]>("/catalogue/number-series", {}, token); }
+export function createNumberSeries(token: string, payload: { doc_type: string; financial_year: string | null; prefix: string; next_number: number; width: number }) { return request<NumberSeriesOut>("/catalogue/number-series", { method: "POST", body: JSON.stringify(payload) }, token); }
+export function updateNumberSeries(token: string, seriesId: string, payload: { prefix?: string; next_number?: number; width?: number }) { return request<NumberSeriesOut>(`/catalogue/number-series/${seriesId}`, { method: "PATCH", body: JSON.stringify(payload) }, token); }
+
+export type SettingsResponse = { shop_profile: Record<string, unknown>; gst: Record<string, unknown>; drug_licences: Record<string, unknown>; invoice_layout: Record<string, unknown>; printers: Record<string, unknown>; backup_targets: Record<string, unknown> };
+export function getSettings(token: string) { return request<SettingsResponse>("/settings", {}, token); }
+export function updateSettingsGroup(token: string, group: string, payload: Record<string, unknown>) { return request<Record<string, unknown>>(`/settings/${group}`, { method: "PUT", body: JSON.stringify(payload) }, token); }
+
+export type HealthResponse = { status: string; app: string; version: string; database: string; schema_revision: string | null };
+export function getHealth() { return request<HealthResponse>("/health"); }
