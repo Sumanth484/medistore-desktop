@@ -26,6 +26,7 @@ vitest-results/
 # Packaging / build output
 build/
 packaging/build/
+packaging/work/
 packaging/output/
 *.spec.bak
 *.exe

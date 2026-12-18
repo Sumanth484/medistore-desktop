@@ -48,6 +48,22 @@ export default function System({ token, isAdmin }: { token: string; isAdmin: boo
     ["Invoice printer", Boolean(printer && String(printer.invoice_printer ?? ""))],
     ["Backup target", Boolean(backup && (String(backup.local_folder ?? "") || String(backup.usb_folder ?? "")))],
   ];
+  const expiryGroups: { label: string; rows: BatchOut[] }[] = [
+    { label: "Expired", rows: expired },
+    { label: "Next 30 days", rows: next30 },
+    { label: "31-60 days", rows: next60 },
+    { label: "61-90 days", rows: next90 },
+  ];
+  const backupLocations: { label: string; value: unknown }[] = [
+    { label: "Local folder", value: backup?.local_folder },
+    { label: "USB folder", value: backup?.usb_folder },
+    { label: "Cloud folder", value: backup?.cloud_folder },
+  ];
+  const printerLocations: { label: string; value: unknown }[] = [
+    { label: "Invoice printer", value: printer?.invoice_printer },
+    { label: "Report printer", value: printer?.report_printer },
+    { label: "Label printer", value: printer?.label_printer },
+  ];
 
   return (
     <section>
@@ -62,24 +78,11 @@ export default function System({ token, isAdmin }: { token: string; isAdmin: boo
         ["Database", health?.database ?? "Unavailable"],
       ].map(([label, value]) => <article key={label} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-xl font-bold">{value}</p></article>)}</div>}
 
-      {tab === "expiry" && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[
-        ["Expired", expired],
-        ["Next 30 days", next30],
-        ["31-60 days", next60],
-        ["61-90 days", next90],
-      ].map(([label, rows]) => <article key={String(label)} className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-2xl font-bold">{(rows as BatchOut[]).length}</p><div className="mt-3 max-h-64 space-y-2 overflow-y-auto">{(rows as BatchOut[]).map((batch) => <div key={batch.id} className="border-t border-[#edf0ee] pt-2 text-sm"><div className="font-bold">{batch.product_name}</div><div className="text-xs text-[#617068]">{batch.batch_no} - {batch.expiry_date} - {batch.qty_on_hand} units</div></div>)}</div></article>)}</div>}
+      {tab === "expiry" && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{expiryGroups.map(({ label, rows }) => <article key={label} className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-2xl font-bold">{rows.length}</p><div className="mt-3 max-h-64 space-y-2 overflow-y-auto">{rows.map((batch) => <div key={batch.id} className="border-t border-[#edf0ee] pt-2 text-sm"><div className="font-bold">{batch.product_name}</div><div className="text-xs text-[#617068]">{batch.batch_no} - {batch.expiry_date} - {batch.qty_on_hand} units</div></div>)}</div></article>)}</div>}
 
-      {tab === "backup" && <div className="grid gap-4 md:grid-cols-3">{[
-        ["Local folder", backup?.local_folder],
-        ["USB folder", backup?.usb_folder],
-        ["Cloud folder", backup?.cloud_folder],
-      ].map(([label, value]) => <article key={String(label)} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 break-all text-sm font-bold">{value ? String(value) : "Not configured"}</p></article>)}</div>}
+      {tab === "backup" && <div className="grid gap-4 md:grid-cols-3">{backupLocations.map(({ label, value }) => <article key={label} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 break-all text-sm font-bold">{value ? String(value) : "Not configured"}</p></article>)}</div>}
 
-      {tab === "printers" && <div className="grid gap-4 md:grid-cols-3">{[
-        ["Invoice printer", printer?.invoice_printer],
-        ["Report printer", printer?.report_printer],
-        ["Label printer", printer?.label_printer],
-      ].map(([label, value]) => <article key={String(label)} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-sm font-bold">{value ? String(value) : "Not configured"}</p></article>)}</div>}
+      {tab === "printers" && <div className="grid gap-4 md:grid-cols-3">{printerLocations.map(({ label, value }) => <article key={label} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-sm font-bold">{value ? String(value) : "Not configured"}</p></article>)}</div>}
 
       {tab === "setup" && <div className="max-w-3xl border border-[#d9e0dc] bg-white"><div className="border-b border-[#d9e0dc] px-5 py-4"><h2 className="font-bold">First-run readiness checklist</h2></div>{checklist.map(([label, complete]) => <div key={String(label)} className="flex items-center justify-between border-b border-[#edf0ee] px-5 py-4 text-sm"><span className="font-semibold">{label}</span><span className={complete ? "font-bold text-[#1f7252]" : "font-bold text-[#a33a32]"}>{complete ? "Ready" : "Needs setup"}</span></div>)}</div>}
     </section>

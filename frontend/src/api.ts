@@ -117,7 +117,8 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   if (options.body) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(`/api${path}`, { ...options, headers });
+  const apiPrefix = import.meta.env.DEV ? "/api" : "";
+  const response = await fetch(`${apiPrefix}${path}`, { ...options, headers });
   if (response.status === 204) return undefined as T;
 
   const body = await response.json().catch(() => null);

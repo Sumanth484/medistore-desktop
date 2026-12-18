@@ -19,6 +19,11 @@ def default_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "medistore"
 
 
+def default_frontend_dist_dir() -> Path:
+    """Return the Vite production build directory in the repository layout."""
+    return Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
 class Settings(BaseSettings):
     """Backend settings. Environment variables use the MEDISTORE_ prefix."""
 
@@ -34,6 +39,7 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
     data_dir: Path = Field(default_factory=default_data_dir)
+    frontend_dist_dir: Path = Field(default_factory=default_frontend_dist_dir)
     db_filename: str = "medistore.db"
     key_filename: str = "db.key"
     busy_timeout_ms: int = 5000

@@ -17,7 +17,8 @@ from pathlib import Path
 
 import webview
 
-ROOT = Path(__file__).resolve().parent.parent
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+ROOT = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT / "backend"
 DEFAULT_UI_URL = "http://127.0.0.1:5173"
 WINDOW_TITLE = "Medistore"
@@ -48,21 +49,40 @@ def backend_python() -> Path:
 
 
 def start_backend(port: int) -> subprocess.Popen[bytes]:
-    """Start uvicorn for the FastAPI app on 127.0.0.1:<port>."""
-    command = [
-        str(backend_python()),
-        "-m",
-        "uvicorn",
-        "app.main:app",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(port),
-        "--log-level",
-        "warning",
-    ]
+    """Start the bundled backend or the development Uvicorn process."""
+    if IS_FROZEN:
+        backend_exe = BACKEND_DIR / "MedistoreBackend" / "MedistoreBackend.exe"
+        if not backend_exe.is_file():
+            raise FileNotFoundError(f"Packaged backend not found: {backend_exe}")
+        command = [str(backend_exe), "--host", "127.0.0.1", "--port", str(port)]
+        working_directory = backend_exe.parent
+    else:
+        command = [
+            str(backend_python()),
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "warning",
+        ]
+        working_directory = BACKEND_DIR
+
+    environment = os.environ.copy()
+    frontend_dist = ROOT / "frontend" / "dist"
+    if (frontend_dist / "index.html").is_file():
+        environment["MEDISTORE_FRONTEND_DIST_DIR"] = str(frontend_dist)
+
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return subprocess.Popen(command, cwd=BACKEND_DIR, creationflags=creationflags)
+    return subprocess.Popen(
+        command,
+        cwd=working_directory,
+        env=environment,
+        creationflags=creationflags,
+    )
 
 
 def wait_for_backend(process: subprocess.Popen[bytes], port: int) -> None:
@@ -94,11 +114,20 @@ def stop_backend(process: subprocess.Popen[bytes]) -> None:
 
 
 def main() -> int:
-    port = free_port()
+    frontend_build = ROOT / "frontend" / "dist" / "index.html"
+    has_frontend_build = frontend_build.is_file()
+    ui_url_override = os.environ.get("MEDISTORE_UI_URL")
+    use_dev_server = not has_frontend_build or ui_url_override is not None
+    port = 8000 if use_dev_server else free_port()
     backend = start_backend(port)
     try:
         wait_for_backend(backend, port)
-        ui_url = os.environ.get("MEDISTORE_UI_URL", DEFAULT_UI_URL)
+        default_ui_url = (
+            f"http://127.0.0.1:{port}"
+            if has_frontend_build
+            else DEFAULT_UI_URL
+        )
+        ui_url = ui_url_override or default_ui_url
         webview.create_window(
             WINDOW_TITLE,
             ui_url,

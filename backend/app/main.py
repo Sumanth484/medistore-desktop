@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.api.audit import router as audit_router
@@ -81,6 +82,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(billing_router)
     app.include_router(customers_router)
     app.include_router(cash_shifts_router)
+    if (resolved.frontend_dist_dir / "index.html").is_file():
+        app.mount(
+            "/",
+            StaticFiles(directory=resolved.frontend_dist_dir, html=True),
+            name="frontend",
+        )
     return app
 
 

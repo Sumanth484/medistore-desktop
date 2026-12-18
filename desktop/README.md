@@ -8,24 +8,29 @@ pywebview window for the Medistore app. The shell:
 4. opens the UI in a pywebview window (WebView2 on Windows),
 5. stops the backend when the window closes.
 
-The UI is a placeholder stage. Until the backend serves the built frontend, the
-window opens the Vite dev server at `http://127.0.0.1:5173`. Set
-`MEDISTORE_UI_URL` to open a different address.
+When `frontend/dist` exists, the backend serves the built UI and the window
+opens it on the backend's localhost port. Otherwise, the shell uses the Vite
+development server at `http://127.0.0.1:5173` and starts the backend on port
+8000 for the Vite API proxy. Set `MEDISTORE_UI_URL` to override the UI address.
 
 ## Commands
 
 Run from the project root.
 
 ```bash
-# one time: backend and desktop environments
+# one time: backend, desktop and frontend environments
 cd backend && uv sync && cd ..
 cd desktop && uv sync && cd ..
+cd frontend && npm ci && cd ..
 
-# terminal 1: frontend dev server
-cd frontend && npm run dev
+# production UI: build once; desktop shell serves frontend/dist
+cd frontend && npm run build && cd ..
 
-# terminal 2: desktop shell
+# launch the desktop application
 cd desktop && uv run python main.py
 ```
+
+For frontend development, start `npm run dev` in a separate terminal and set
+`MEDISTORE_UI_URL=http://127.0.0.1:5173` before launching the desktop shell.
 
 Close the window, or press `Ctrl+C` in the terminal, to stop the backend.
