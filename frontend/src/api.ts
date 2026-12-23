@@ -443,3 +443,107 @@ export function updateSettingsGroup(token: string, group: string, payload: Recor
 
 export type HealthResponse = { status: string; app: string; version: string; database: string; schema_revision: string | null };
 export function getHealth() { return request<HealthResponse>("/health"); }
+
+export type LowStockAlertOut = { product_id: string; product_name: string; total_qty_base: number; threshold_base: number };
+export type ExpiryAlertOut = { batch_id: string; product_id: string; product_name: string; batch_no: string; expiry_date: string; qty_on_hand: number; days_left: number; bucket: string };
+export type NonMovingAlertOut = { batch_id: string; product_id: string; product_name: string; batch_no: string; expiry_date: string; qty_on_hand: number; days_without_sale: number; bucket: string };
+export type AlertsOut = { as_of: string; low_stock_threshold_base: number; low_stock: LowStockAlertOut[]; expired: ExpiryAlertOut[]; expiring_30: ExpiryAlertOut[]; expiring_60: ExpiryAlertOut[]; expiring_90: ExpiryAlertOut[]; non_moving: NonMovingAlertOut[] };
+
+export type SalesSummaryOut = { from_date: string | null; to_date: string | null; user_id: string | null; invoice_count: number; gross_paise: number; discount_paise: number; taxable_paise: number; tax_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; total_paise: number; paid_paise: number; credit_paise: number; return_count: number; return_total_paise: number; return_taxable_paise: number; return_tax_paise: number };
+export type PurchaseSummaryOut = { from_date: string | null; to_date: string | null; supplier_id: string | null; invoice_count: number; subtotal_paise: number; tax_paise: number; total_paise: number; return_count: number; return_total_paise: number; net_purchase_paise: number };
+export type GstRateRowOut = { rate_basis_points: number; taxable_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; tax_paise: number };
+export type GstSummaryOut = { from_date: string | null; to_date: string | null; output_rows: GstRateRowOut[]; input_rows: GstRateRowOut[]; output_tax_paise: number; input_tax_paise: number; net_tax_paise: number };
+export type ProfitSummaryOut = { from_date: string | null; to_date: string | null; sales_taxable_paise: number; returns_taxable_paise: number; net_revenue_paise: number; cost_of_goods_sold_paise: number; returns_cost_paise: number; net_cost_paise: number; gross_profit_paise: number; expenses_paise: number; net_profit_paise: number };
+export type StaffSalesRowOut = { user_id: string | null; username: string; invoice_count: number; gross_paise: number; discount_paise: number; taxable_paise: number; tax_paise: number; total_paise: number; credit_paise: number };
+export type StockValuationRowOut = { batch_id: string; product_id: string; product_name: string; batch_no: string; expiry_date: string; qty_on_hand: number; purchase_rate_paise: number; value_paise: number; is_quarantined: boolean; is_expired: boolean };
+export type StockValuationOut = { as_of: string; rows: StockValuationRowOut[]; total_qty_base: number; total_value_paise: number };
+export type ReportFilters = { from_date?: string; to_date?: string; user_id?: string; supplier_id?: string; as_of?: string };
+export type ReportName = "sales-summary" | "purchases-summary" | "gst-summary" | "profit" | "stock-valuation" | "staff-sales";
+export type ExportFormat = "csv" | "xlsx" | "pdf";
+
+export type BackupOut = { file_name: string; created_at: string; size_bytes: number; app_version: string; schema_revision: string; label: string; sha256: string; last_audit_hash: string; last_audit_seq: number; last_sale_invoice_no: string | null; stock_value_paise: number; copied_to: string[] };
+export type BackupVerifyOut = { file_name: string; schema_revision: string };
+export type BackupRestoreOut = { file_name: string; schema_revision: string; safety_copy: string; message: string };
+export type LicenceOut = { status: string; activated: boolean; message: string; licence_id: string | null; licensee: string | null; issued_at: string | null; expires_at: string | null; days_left: number | null; features: string[]; machine_code: string; trial_ends_at: string | null; trial_days_left: number | null };
+export type UpdateOut = { version: string; released_at: string; notes: string; sha256: string; url: string; current_version: string; is_newer: boolean };
+export type IntegrityOut = { ok: boolean; database_ok: boolean; stock_ok: boolean; mismatched_batches: string[]; audit_ok: boolean; audit_entries: number; audit_head_hash: string; checked_at: string };
+export type DiagnosticsOut = { app_version: string; schema_revision: string; database_size_bytes: number; integrity: IntegrityOut; counts: Record<string, number>; licence: LicenceOut; latest_backup: BackupOut | null; backup_count: number };
+export type JobRunOut = { ran_at: string; integrity_ok: boolean; sessions_revoked: number; backup: string | null };
+
+function queryString(params: Record<string, string | undefined>): string {
+  const entries = Object.entries(params).filter(([, value]) => value !== undefined && value !== "");
+  if (!entries.length) return "";
+  return `?${entries.map(([key, value]) => `${key}=${encodeURIComponent(value ?? "")}`).join("&")}`;
+}
+
+export function getAlerts(token: string, asOf?: string) {
+  return request<AlertsOut>(`/alerts${queryString({ as_of: asOf })}`, {}, token);
+}
+export function getSalesSummary(token: string, filters: ReportFilters = {}) {
+  return request<SalesSummaryOut>(`/reports/sales-summary${queryString(filters)}`, {}, token);
+}
+export function getPurchasesSummary(token: string, filters: ReportFilters = {}) {
+  return request<PurchaseSummaryOut>(`/reports/purchases-summary${queryString(filters)}`, {}, token);
+}
+export function getGstSummary(token: string, filters: ReportFilters = {}) {
+  return request<GstSummaryOut>(`/reports/gst-summary${queryString(filters)}`, {}, token);
+}
+export function getProfitSummary(token: string, filters: ReportFilters = {}) {
+  return request<ProfitSummaryOut>(`/reports/profit${queryString(filters)}`, {}, token);
+}
+export function getStockValuation(token: string, filters: ReportFilters = {}) {
+  return request<StockValuationOut>(`/reports/stock-valuation${queryString(filters)}`, {}, token);
+}
+export function getStaffSales(token: string, filters: ReportFilters = {}) {
+  return request<StaffSalesRowOut[]>(`/reports/staff-sales${queryString(filters)}`, {}, token);
+}
+export async function exportReport(token: string, report: ReportName, format: ExportFormat, filters: ReportFilters = {}) {
+  const apiPrefix = import.meta.env.DEV ? "/api" : "";
+  const query = queryString({ ...filters, format });
+  const response = await fetch(`${apiPrefix}/reports/${report}/export${query}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "*/*" },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : "Export failed");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const fileName = match ? match[1] : `${report}.${format}`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function listBackups(token: string) { return request<BackupOut[]>("/backups", {}, token); }
+export function createBackup(token: string, passphrase: string | null) {
+  return request<BackupOut>("/backups", { method: "POST", body: JSON.stringify(passphrase ? { passphrase } : {}) }, token);
+}
+export function getBackupPassphrase(token: string) { return request<{ passphrase: string }>("/backups/passphrase", {}, token); }
+export function verifyBackup(token: string, payload: { passphrase: string; file_name?: string | null; path?: string | null }) {
+  return request<BackupVerifyOut>("/backups/verify", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function restoreBackup(token: string, payload: { passphrase: string; file_name?: string | null; path?: string | null }) {
+  return request<BackupRestoreOut>("/backups/restore", { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function deleteBackup(token: string, fileName: string) {
+  return request<void>(`/backups/${encodeURIComponent(fileName)}`, { method: "DELETE" }, token);
+}
+export function getLicence(token: string) { return request<LicenceOut>("/licence", {}, token); }
+export function activateLicence(token: string, licenceKey: string) {
+  return request<LicenceOut>("/licence/activate", { method: "POST", body: JSON.stringify({ licence_key: licenceKey }) }, token);
+}
+export function verifyUpdate(token: string, pkg: string) {
+  return request<UpdateOut>("/updates/verify", { method: "POST", body: JSON.stringify({ package: pkg }) }, token);
+}
+export function getIntegrity(token: string) { return request<IntegrityOut>("/system/integrity", {}, token); }
+export function getDiagnostics(token: string) { return request<DiagnosticsOut>("/system/diagnostics", {}, token); }
+export function runJobs(token: string, runBackup: boolean) {
+  return request<JobRunOut>("/jobs/run", { method: "POST", body: JSON.stringify({ run_backup: runBackup }) }, token);
+}

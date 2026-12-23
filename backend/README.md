@@ -10,6 +10,7 @@ Only this process touches the encrypted SQLite database.
 - SQLAlchemy 2.0 (synchronous) and Alembic
 - sqlcipher3 for database encryption
 - argon2-cffi for password hashing
+- cryptography for Ed25519 licence and update signatures
 - uv for packages, Ruff for lint and format, mypy in strict mode, pytest and Hypothesis
 
 ## Commands
@@ -47,6 +48,13 @@ from `backend/.env`.
 | `MEDISTORE_SESSION_HOURS` | `12` | Maximum session length in hours |
 | `MEDISTORE_MAX_FAILED_LOGIN_ATTEMPTS` | `5` | Failed logins before the account locks |
 | `MEDISTORE_ACCOUNT_LOCK_MINUTES` | `15` | Lock time after failed logins |
+| `MEDISTORE_LOW_STOCK_THRESHOLD_BASE` | `10` | Low-stock alert level in base units |
+| `MEDISTORE_JOBS_ENABLED` | `true` | Run the background scheduler thread |
+| `MEDISTORE_JOBS_STARTUP_DELAY_SECONDS` | `15` | Wait before the first scheduled job pass |
+| `MEDISTORE_JOBS_INTERVAL_MINUTES` | `60` | Minutes between scheduled job passes |
+| `MEDISTORE_TRIAL_DAYS` | `30` | Trial length before a licence is needed |
+| `MEDISTORE_LICENCE_PUBLIC_KEY_HEX` | development key | Public key that checks licence files |
+| `MEDISTORE_UPDATE_PUBLIC_KEY_HEX` | development key | Public key that checks update packages |
 
 ## Database
 
@@ -146,6 +154,24 @@ from `backend/.env`.
 | `GET` | `/cash-shifts/{id}` | One shift with totals (any signed-in user). |
 | `POST` | `/cash-shifts/{id}/close` | Close a shift with counted cash and optional note (bill permission). |
 | `GET`/`POST` | `/cash-shifts/{id}/movements` | List or record an expense or withdrawal on an open shift (write needs bill permission). |
+| `GET` | `/alerts` | Stock alerts: low stock, expiry in 30/60/90 days, expired and non-moving. `as_of` date filter (any signed-in user). |
+| `GET` | `/reports/sales-summary` | Finalised sales and credit-note totals. `from_date`, `to_date`, `user_id` filters (any signed-in user). |
+| `GET` | `/reports/purchases-summary` | Purchase invoice and return totals. `from_date`, `to_date`, `supplier_id` filters (any signed-in user). |
+| `GET` | `/reports/gst-summary` | Output and input GST by rate (any signed-in user). |
+| `GET` | `/reports/profit` | Management profit view from batch cost and cash expenses (cost and profit permission). |
+| `GET` | `/reports/stock-valuation` | Stock on hand valued at batch cost (cost and profit permission). |
+| `GET` | `/reports/staff-sales` | Finalised sales totals by staff member (any signed-in user). |
+| `GET` | `/reports/{report}/export` | Export one report as `csv`, `xlsx` or `pdf` with the `format` query parameter. |
+| `GET`/`POST`/`DELETE` | `/backups[/{file_name}]` | List, create or delete encrypted database backups (owner only). |
+| `GET` | `/backups/passphrase` | Show the app-managed backup passphrase so the owner can write it down (owner only). |
+| `POST` | `/backups/verify` | Check a backup passphrase, integrity and schema revision (owner only). |
+| `POST` | `/backups/restore` | Replace the live database with a verified backup (owner only). Reload the window after it. |
+| `GET` | `/licence` | Licence or trial status and machine code (any signed-in user). Never blocks shop data. |
+| `POST` | `/licence/activate` | Verify and save a signed licence file (owner only). |
+| `POST` | `/updates/verify` | Check an offline signed update package (owner only). |
+| `GET` | `/system/integrity` | Database, stock ledger and audit chain check (owner only). |
+| `GET` | `/system/diagnostics` | Counts and health summary with no personal data (owner only). |
+| `POST` | `/jobs/run` | Run one integrity, session cleanup and optional backup pass now (owner only). |
 | `GET` | `/docs` | Swagger UI for local development |
 
 ## Accounts and sessions
@@ -335,6 +361,67 @@ them, and every change writes an audit entry with field names only.
 - `latest_audit_hash` returns the head hash for the day-close slip.
 - Writes use `BEGIN IMMEDIATE` (`app/db/transaction.py`) so two writers wait
   for each other and never fork the chain.
+
+## Alerts and scheduled jobs
+
+- `GET /alerts` lists active products below the low-stock level, batches with
+  stock that are expired or expire within 30, 60 or 90 days, and batches with
+  stock but no sale in the last 90 or 180 days. It never changes data.
+- The scheduler thread runs while the backend is alive. After the startup
+  delay it checks database integrity, stock balances against the ledger and the
+  audit chain, revokes expired sessions, and writes one backup per day.
+- The body of a job pass lives in `app/jobs/service.py`. The API can run one
+  pass on demand with `POST /jobs/run`.
+
+## Reports and exports
+
+- Sales, purchase, GST, profit, stock valuation and staff sales reports filter
+  by date range. Purchase reports can filter by supplier and sales reports by
+  staff member. Profit and stock valuation need the cost and profit
+  permission.
+- Profit is a management view: revenue excludes tax, cost of goods sold uses
+  the batch purchase rate, and cash expenses come from cash shifts.
+- Every report exports as CSV, Excel (`.xlsx`) or PDF. The writers are small
+  and need no extra packages.
+
+## Backups and restore
+
+- A backup is a standalone SQLCipher file in `<data_dir>/backups/`, encrypted
+  with a passphrase of at least 8 characters. The owner can send a passphrase
+  or use the app-managed passphrase kept with Windows DPAPI.
+- Each backup has a small JSON sidecar with non-personal details: time, app
+  version, schema revision, last audit hash, last invoice number and stock
+  value. The response shows this manifest after a restore so the owner can
+  compare it with the old computer.
+- Restore checks the passphrase, integrity and schema revision first. It
+  keeps a safety copy (`safety-before-restore-*.mdb`) of the live database,
+  writes the restored copy with the app key, and adds an audit entry.
+- Before a migration that changes the schema, startup saves a
+  `pre-upgrade-*.mdb` copy of the database.
+- Configured local and USB backup folders in `backup_targets` receive a copy
+  after each manual or scheduled backup.
+
+## Licence and updates
+
+- A licence is a signed JSON token (`MDS1.<payload>.<signature>`) made with
+  Ed25519. The app checks the signature, expiry date and optional machine code
+  with `MEDISTORE_LICENCE_PUBLIC_KEY_HEX`.
+- A fresh install starts a trial of `MEDISTORE_TRIAL_DAYS` days. Trial and
+  licence status are shown to the owner. Shop data never locks.
+- Offline update packages use the prefix `MDU1` and the update public key.
+  Verification shows version, notes and whether it is newer than the app.
+- Use `tools/licence_tool.py` to make keys, licence files and update packages.
+
+## Hardening and diagnostics
+
+- Every response carries safe headers: no-sniff, frame deny, no referrer,
+  same-origin opener policy and a limited permissions policy.
+- Requests from an unknown Host name are rejected, so a web page cannot reach
+  the local API through DNS rebinding. Bodies above 5 MB are rejected.
+- `GET /system/integrity` checks the database, batch balances against the
+  ledger and the audit hash chain.
+- `GET /system/diagnostics` gives row counts, database size, licence state and
+  the latest backup with no customer or patient details.
 
 ## Layout
 

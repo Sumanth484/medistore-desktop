@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { ApiError, getHealth, getSettings, listBatches, listUsers, type BatchOut, type HealthResponse, type SettingsResponse, type UserOut } from "./api";
+import Backups from "./Backups";
+import Diagnostics from "./Diagnostics";
+import Licence from "./Licence";
 
-type Tab = "health" | "expiry" | "backup" | "printers" | "setup";
+type Tab = "health" | "expiry" | "backup" | "printers" | "setup" | "backups" | "licence" | "diagnostics";
 
 export default function System({ token, isAdmin }: { token: string; isAdmin: boolean }) {
   const [tab, setTab] = useState<Tab>("health");
@@ -69,7 +72,7 @@ export default function System({ token, isAdmin }: { token: string; isAdmin: boo
     <section>
       <div className="mb-6"><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#76877f]">System</p><h1 className="mt-1 text-2xl font-semibold">Health and operational readiness</h1></div>
       {error && <p role="alert" className="mb-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
-      <div className="mb-5 flex overflow-x-auto border-b border-[#d9e0dc]">{([["health", "System health"], ["expiry", "Expiry alerts"], ["backup", "Backup readiness"], ["printers", "Printer readiness"], ["setup", "First-run setup"]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setTab(key)} className={`h-11 whitespace-nowrap border-b-2 px-4 text-sm font-bold ${tab === key ? "border-[#1f7252] text-[#17362b]" : "border-transparent text-[#617068]"}`}>{label}</button>)}</div>
+      <div className="mb-5 flex overflow-x-auto border-b border-[#d9e0dc]">{([["health", "System health"], ["expiry", "Expiry alerts"], ["backup", "Backup readiness"], ["printers", "Printer readiness"], ["setup", "First-run setup"], ["backups", "Backup and restore"], ["licence", "Licence and updates"], ["diagnostics", "Diagnostics"]] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setTab(key)} className={`h-11 whitespace-nowrap border-b-2 px-4 text-sm font-bold ${tab === key ? "border-[#1f7252] text-[#17362b]" : "border-transparent text-[#617068]"}`}>{label}</button>)}</div>
 
       {tab === "health" && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[
         ["Application", health?.app ?? "-"],
@@ -85,6 +88,12 @@ export default function System({ token, isAdmin }: { token: string; isAdmin: boo
       {tab === "printers" && <div className="grid gap-4 md:grid-cols-3">{printerLocations.map(({ label, value }) => <article key={label} className="border border-[#d9e0dc] bg-white p-5"><p className="text-xs font-bold uppercase text-[#617068]">{label}</p><p className="mt-2 text-sm font-bold">{value ? String(value) : "Not configured"}</p></article>)}</div>}
 
       {tab === "setup" && <div className="max-w-3xl border border-[#d9e0dc] bg-white"><div className="border-b border-[#d9e0dc] px-5 py-4"><h2 className="font-bold">First-run readiness checklist</h2></div>{checklist.map(([label, complete]) => <div key={String(label)} className="flex items-center justify-between border-b border-[#edf0ee] px-5 py-4 text-sm"><span className="font-semibold">{label}</span><span className={complete ? "font-bold text-[#1f7252]" : "font-bold text-[#a33a32]"}>{complete ? "Ready" : "Needs setup"}</span></div>)}</div>}
+
+      {tab === "backups" && <Backups token={token} />}
+
+      {tab === "licence" && <Licence token={token} isAdmin={isAdmin} />}
+
+      {tab === "diagnostics" && <Diagnostics token={token} />}
     </section>
   );
 }

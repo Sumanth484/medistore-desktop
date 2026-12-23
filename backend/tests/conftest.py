@@ -15,7 +15,7 @@ from app.main import create_app
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     """Settings that point at a temporary data folder."""
-    return Settings(data_dir=tmp_path / "data")
+    return Settings(data_dir=tmp_path / "data", jobs_enabled=False)
 
 
 @pytest.fixture

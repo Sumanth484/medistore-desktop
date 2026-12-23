@@ -9,6 +9,7 @@ import Billing from "./Billing";
 import Customers from "./Customers";
 import Cash from "./Cash";
 import Inventory from "./Inventory";
+import Alerts from "./Alerts";
 import Configuration from "./Configuration";
 import Settings from "./Settings";
 import Reports from "./Reports";
@@ -38,7 +39,7 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [setupMode, setSetupMode] = useState(false);
   const [setupName, setSetupName] = useState("");
-  type ActiveModule = "home" | "admin" | "catalogue" | "purchases" | "billing" | "customers" | "cash" | "inventory" | "configuration" | "settings" | "reports" | "system";
+  type ActiveModule = "home" | "admin" | "catalogue" | "purchases" | "billing" | "customers" | "cash" | "inventory" | "alerts" | "configuration" | "settings" | "reports" | "system";
   const [activeModule, setActiveModule] = useState<ActiveModule>("home");
   const idleTimer = useRef<number | undefined>(undefined);
 
@@ -202,13 +203,14 @@ function App() {
           </div>
           <div className="flex max-w-[68vw] items-center gap-2 overflow-x-auto pb-1">
             <button type="button" onClick={() => setActiveModule("home")} className={`h-10 px-3 text-sm font-bold ${activeModule === "home" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Home</button>
+            <button type="button" onClick={() => setActiveModule("alerts")} className={`h-10 px-3 text-sm font-bold ${activeModule === "alerts" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Alerts</button>
             {user.permissions.includes("sales.bill") && <button type="button" onClick={() => setActiveModule("billing")} className={`h-10 px-3 text-sm font-bold ${activeModule === "billing" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Billing</button>}
             {user.permissions.includes("sales.bill") && <button type="button" onClick={() => setActiveModule("customers")} className={`h-10 px-3 text-sm font-bold ${activeModule === "customers" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Customers</button>}
             {user.permissions.includes("sales.bill") && <button type="button" onClick={() => setActiveModule("cash")} className={`h-10 px-3 text-sm font-bold ${activeModule === "cash" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Cash</button>}
             {user.permissions.includes("purchases.post") && <button type="button" onClick={() => setActiveModule("purchases")} className={`h-10 px-3 text-sm font-bold ${activeModule === "purchases" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Purchases</button>}
             {(user.permissions.includes("stock.adjust") || user.permissions.includes("catalogue.manage")) && <button type="button" onClick={() => setActiveModule("inventory")} className={`h-10 px-3 text-sm font-bold ${activeModule === "inventory" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Inventory</button>}
             {user.permissions.includes("catalogue.manage") && <button type="button" onClick={() => setActiveModule("catalogue")} className={`h-10 px-3 text-sm font-bold ${activeModule === "catalogue" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Catalogue</button>}
-            {user.permissions.includes("reports.view_cost_and_profit") && <button type="button" onClick={() => setActiveModule("reports")} className={`h-10 px-3 text-sm font-bold ${activeModule === "reports" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Reports</button>}
+            <button type="button" onClick={() => setActiveModule("reports")} className={`h-10 px-3 text-sm font-bold ${activeModule === "reports" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Reports</button>
             {user.permissions.includes("admin.users_licence_restore") && <button type="button" onClick={() => setActiveModule("admin")} className={`h-10 px-3 text-sm font-bold ${activeModule === "admin" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Users</button>}
             {user.permissions.includes("admin.users_licence_restore") && <button type="button" onClick={() => setActiveModule("settings")} className={`h-10 px-3 text-sm font-bold ${activeModule === "settings" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Settings</button>}
             {user.permissions.includes("admin.users_licence_restore") && <button type="button" onClick={() => setActiveModule("configuration")} className={`h-10 px-3 text-sm font-bold ${activeModule === "configuration" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Rates</button>}
@@ -224,8 +226,10 @@ function App() {
         </header>
         {activeModule === "system" ? (
           <section className="mx-auto max-w-7xl px-6 py-8"><System token={token} isAdmin={true} /></section>
+        ) : activeModule === "alerts" ? (
+          <section className="mx-auto max-w-7xl px-6 py-8"><Alerts token={token} /></section>
         ) : activeModule === "reports" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Reports token={token} /></section>
+          <section className="mx-auto max-w-7xl px-6 py-8"><Reports token={token} canViewCost={user.permissions.includes("reports.view_cost_and_profit")} /></section>
         ) : activeModule === "settings" ? (
           <section className="mx-auto max-w-7xl px-6 py-8"><Settings token={token} isAdmin={true} /></section>
         ) : activeModule === "configuration" ? (
@@ -251,6 +255,7 @@ function App() {
             <p className="mt-2 text-sm text-[#617068]">Choose a workspace to continue.</p>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {([
+                ["alerts", "Alerts", "Low stock, expiry and non-moving stock"],
                 ["billing", "Billing", "Create sales and manage held bills"],
                 ["customers", "Customers", "Profiles, credit and collections"],
                 ["purchases", "Purchases", "Suppliers, inward stock and dues"],
@@ -258,15 +263,15 @@ function App() {
                 ["catalogue", "Catalogue", "Products, packs and compositions"],
                 ["reports", "Reports", "Sales, stock and receivable summaries"],
               ] as const).map(([module, label, description]) => {
-                const allowed = module === "billing" || module === "customers"
-                  ? user.permissions.includes("sales.bill")
-                  : module === "purchases"
-                    ? user.permissions.includes("purchases.post")
-                    : module === "inventory"
-                      ? user.permissions.includes("stock.adjust") || user.permissions.includes("catalogue.manage")
-                      : module === "catalogue"
-                        ? user.permissions.includes("catalogue.manage")
-                        : user.permissions.includes("reports.view_cost_and_profit") || user.permissions.includes("admin.users_licence_restore");
+                const allowed = module === "alerts" || module === "reports"
+                  ? true
+                  : module === "billing" || module === "customers"
+                    ? user.permissions.includes("sales.bill")
+                    : module === "purchases"
+                      ? user.permissions.includes("purchases.post")
+                      : module === "inventory"
+                        ? user.permissions.includes("stock.adjust") || user.permissions.includes("catalogue.manage")
+                        : user.permissions.includes("catalogue.manage");
                 return allowed ? (
                   <button type="button" key={module} onClick={() => setActiveModule(module)} className="min-h-28 border border-[#d9e0dc] bg-white p-5 text-left hover:border-[#1f7252]">
                     <span className="block text-lg font-bold">{label}</span>

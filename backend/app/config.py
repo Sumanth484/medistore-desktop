@@ -9,6 +9,10 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Development public key for offline licence and update files. Replace it before
+# a real release. The matching private key stays with the vendor only.
+DEV_PUBLIC_KEY_HEX = "f5f880111a87e16f333786a7f81ab6b637096b234c775bf280eda0374ac0b63d"
+
 
 def default_data_dir() -> Path:
     """Return the per-machine data folder: ProgramData on Windows, home elsewhere."""
@@ -50,6 +54,13 @@ class Settings(BaseSettings):
     session_hours: int = 12
     max_failed_login_attempts: int = 5
     account_lock_minutes: int = 15
+    low_stock_threshold_base: int = 10
+    jobs_enabled: bool = True
+    jobs_startup_delay_seconds: int = 15
+    jobs_interval_minutes: int = 60
+    trial_days: int = 30
+    licence_public_key_hex: str = DEV_PUBLIC_KEY_HEX
+    update_public_key_hex: str = DEV_PUBLIC_KEY_HEX
 
     @property
     def database_path(self) -> Path:

@@ -72,6 +72,11 @@ ACTION_STOCK_COUNT_CREATED = "stock_count.created"
 ACTION_STOCK_COUNT_COUNTED = "stock_count.counted"
 ACTION_STOCK_COUNT_REVIEWED = "stock_count.reviewed"
 ACTION_STOCK_COUNT_RECONCILED = "stock_count.reconciled"
+ACTION_BACKUP_CREATED = "backup.created"
+ACTION_BACKUP_RESTORED = "backup.restored"
+ACTION_BACKUP_DELETED = "backup.deleted"
+ACTION_LICENCE_ACTIVATED = "licence.activated"
+ACTION_UPDATE_VERIFIED = "update.verified"
 
 
 @dataclass(frozen=True)
