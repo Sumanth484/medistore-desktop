@@ -26,6 +26,11 @@ class UnlockRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
 class OwnerSetupRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     full_name: str = Field(min_length=1, max_length=100)

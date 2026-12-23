@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-import { ApiError, getCurrentUser, login, logout, setupOwner, unlock, type UserInfo } from "./api";
+import { ApiError, changePassword, getCurrentUser, login, logout, setupOwner, unlock, type UserInfo } from "./api";
 import Admin from "./Admin";
 import Catalogue from "./Catalogue";
 import Purchases from "./Purchases";
@@ -39,6 +39,12 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [setupMode, setSetupMode] = useState(false);
   const [setupName, setSetupName] = useState("");
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
   type ActiveModule = "home" | "admin" | "catalogue" | "purchases" | "billing" | "customers" | "cash" | "inventory" | "alerts" | "configuration" | "settings" | "reports" | "system";
   const [activeModule, setActiveModule] = useState<ActiveModule>("home");
   const idleTimer = useRef<number | undefined>(undefined);
@@ -154,6 +160,30 @@ function App() {
     setError("");
   };
 
+  const handleChangePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!token) return;
+    setPasswordError("");
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const updated = await changePassword(token, currentPassword, newPassword);
+      setUser(updated);
+      sessionStorage.setItem(USER_KEY, JSON.stringify(updated));
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowPasswordForm(false);
+    } catch (caught) {
+      setPasswordError(caught instanceof ApiError ? caught.detail : "Unable to change password");
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   if (checkingSession) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#f3f5f2] text-[#17362b]">
@@ -219,11 +249,27 @@ function App() {
               <p className="text-sm font-bold">{user.full_name}</p>
               <p className="text-xs text-[#617068]">{user.role}</p>
             </div>
+            <button type="button" onClick={() => setShowPasswordForm((value) => !value)} className="h-10 border border-[#bcc7c1] bg-white px-4 text-sm font-bold hover:border-[#1f7252]">
+              Change password
+            </button>
             <button type="button" onClick={handleLogout} className="h-10 border border-[#bcc7c1] bg-white px-4 text-sm font-bold hover:border-[#1f7252]">
               Sign out
             </button>
           </div>
         </header>
+        {showPasswordForm && (
+          <section className="mx-auto max-w-md px-6 py-4">
+            <form onSubmit={handleChangePassword} className="border border-[#d9e0dc] bg-white p-5">
+              <h2 className="mb-4 font-bold">Change password</h2>
+              {passwordError && <p role="alert" className="mb-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{passwordError}</p>}
+              {user?.must_change_password && <p className="mb-4 text-sm font-semibold text-[#a33a32]">You must change your password before continuing.</p>}
+              <label className="mb-3 block text-sm font-semibold">Current password<input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label>
+              <label className="mb-3 block text-sm font-semibold">New password<input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={8} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label>
+              <label className="mb-4 block text-sm font-semibold">Confirm new password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={8} className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" /></label>
+              <div className="flex gap-2"><button type="submit" disabled={passwordBusy} className="h-10 bg-[#1f7252] px-4 text-sm font-bold text-white">Save</button><button type="button" onClick={() => setShowPasswordForm(false)} className="h-10 border border-[#bcc7c1] bg-white px-4 text-sm font-bold">Cancel</button></div>
+            </form>
+          </section>
+        )}
         {activeModule === "system" ? (
           <section className="mx-auto max-w-7xl px-6 py-8"><System token={token} isAdmin={true} /></section>
         ) : activeModule === "alerts" ? (

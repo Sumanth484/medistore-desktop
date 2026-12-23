@@ -17,6 +17,7 @@ from app.audit.service import (
     ACTION_LOGOUT,
     ACTION_OWNER_CREATED,
     ACTION_PASSWORD_RESET,
+    ACTION_PASSWORD_CHANGED,
     ACTION_ROLE_PERMISSIONS_UPDATED,
     ACTION_SESSION_UNLOCKED,
     ACTION_USER_CREATED,
@@ -337,6 +338,48 @@ def reset_password(
             entity_type="user",
             entity_id=str(user.id),
             summary=f"Reset password for user {user.username}",
+        )
+    return user
+
+
+def change_password(
+    session: Session,
+    user_id: uuid.UUID,
+    current_password: str,
+    new_password: str,
+    *,
+    keep_session_id: uuid.UUID | None = None,
+    actor: Actor | None = None,
+) -> User:
+    """Let a signed-in user change their own password."""
+    with immediate_transaction(session):
+        user = _get_user(session, user_id)
+        if not verify_password(user.password_hash, current_password):
+            raise InvalidCredentialsError("Current password is wrong.")
+        _validate_password(new_password)
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        user.failed_login_count = 0
+        user.locked_until = None
+        now = utc_now()
+        sessions = session.scalars(
+            select(UserSession).where(
+                UserSession.user_id == user_id,
+                UserSession.revoked_at.is_(None),
+            )
+        ).all()
+        for item in sessions:
+            if keep_session_id is not None and item.id == keep_session_id:
+                continue
+            item.revoked_at = now
+        append_audit_entry(
+            session,
+            action=ACTION_PASSWORD_CHANGED,
+            actor=actor,
+            entity_type="user",
+            entity_id=str(user.id),
+            summary=f"Changed password for user {user.username}",
+            now=now,
         )
     return user
 

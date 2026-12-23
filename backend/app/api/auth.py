@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response, status
 
 from app.api.deps import BearerToken, CurrentUser, DbSession
-from app.api.schemas import LoginRequest, LoginResponse, UnlockRequest, UserInfo
+from app.api.schemas import ChangePasswordRequest, LoginRequest, LoginResponse, UnlockRequest, UserInfo
 from app.api.serializers import user_info
 from app.config import Settings
-from app.domain.auth import login, logout, unlock_session
+from app.domain.auth import authenticate, change_password, login, logout, unlock_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -42,3 +42,24 @@ def unlock_endpoint(
     settings: Settings = request.app.state.settings
     context = unlock_session(session, token, payload.password, settings)
     return user_info(context)
+
+
+@router.post("/change-password", response_model=UserInfo)
+def change_password_endpoint(
+    payload: ChangePasswordRequest,
+    request: Request,
+    session: DbSession,
+    token: BearerToken,
+    context: CurrentUser,
+) -> UserInfo:
+    settings: Settings = request.app.state.settings
+    change_password(
+        session,
+        context.user_id,
+        payload.current_password,
+        payload.new_password,
+        keep_session_id=context.session_id,
+        actor=context.actor,
+    )
+    updated = authenticate(session, token, settings)
+    return user_info(updated)

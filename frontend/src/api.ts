@@ -151,6 +151,13 @@ export function logout(token: string) {
   return request<void>("/auth/logout", { method: "POST" }, token);
 }
 
+export function changePassword(token: string, currentPassword: string, newPassword: string) {
+  return request<UserInfo>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  }, token);
+}
+
 export function setupOwner(username: string, fullName: string, password: string) {
   return request<UserOut>("/setup/owner", {
     method: "POST",

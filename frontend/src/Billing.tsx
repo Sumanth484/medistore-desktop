@@ -153,7 +153,6 @@ export default function Billing({ token }: { token: string }) {
     if (Number(cashAmount) > 0) payments.push({ mode: "cash", amount_paise: Math.round(Number(cashAmount) * 100), reference: paymentReference.trim() || null });
     if (Number(upiAmount) > 0) payments.push({ mode: "upi", amount_paise: Math.round(Number(upiAmount) * 100), reference: paymentReference.trim() || null });
     if (Number(cardAmount) > 0) payments.push({ mode: "card", amount_paise: Math.round(Number(cardAmount) * 100), reference: paymentReference.trim() || null });
-    if (Number(creditAmount) > 0) payments.push({ mode: "credit", amount_paise: Math.round(Number(creditAmount) * 100), reference: null });
     return payments;
   };
 
@@ -166,7 +165,9 @@ export default function Billing({ token }: { token: string }) {
     if (!cart.length) { setError("Add at least one item"); return; }
     const payments = paymentRows();
     const paid = payments.reduce((sum, payment) => sum + payment.amount_paise, 0);
-    if (paid !== cartTotal) { setError(`Payment total ₹${(paid / 100).toFixed(2)} does not equal bill total ₹${(cartTotal / 100).toFixed(2)}`); return; }
+    const credit = Math.round(Number(creditAmount || 0) * 100);
+    if (paid + credit !== cartTotal) { setError(`Payment total ₹${((paid + credit) / 100).toFixed(2)} does not equal bill total ₹${(cartTotal / 100).toFixed(2)}`); return; }
+    if (credit > 0 && !customerId) { setError("Choose a customer for a credit sale."); return; }
     setBusy(true); setError("");
     try {
       await createSaleInvoice(token, { ...draftPayload(), request_key: requestKey(), payments, supervisor_username: supervisorUsername.trim() || null, supervisor_password: supervisorPassword || null });
