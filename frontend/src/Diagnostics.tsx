@@ -66,7 +66,7 @@ export default function Diagnostics({ token }: { token: string }) {
             <article className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">Database size</p><p className="mt-2 font-bold">{formatBytes(diagnostics.database_size_bytes)}</p></article>
             <article className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">Backups</p><p className="mt-2 font-bold">{diagnostics.backup_count}</p></article>
             <article className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">Audit entries</p><p className="mt-2 font-bold">{diagnostics.integrity.audit_entries}</p></article>
-            <article className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">Licence</p><p className="mt-2 font-bold">{diagnostics.licence.status.replace(/_/g, " ")}</p></article>
+            <article className="border border-[#d9e0dc] bg-white p-4"><p className="text-xs font-bold uppercase text-[#617068]">Licence</p><p className="mt-2 font-bold">{diagnostics.licence.state.replace(/_/g, " ")}</p></article>
             <article className="border border-[#d9e0dc] bg-white p-4 md:col-span-2"><p className="text-xs font-bold uppercase text-[#617068]">Latest backup</p><p className="mt-2 break-all font-bold">{diagnostics.latest_backup ? `${diagnostics.latest_backup.file_name} (${new Date(diagnostics.latest_backup.created_at).toLocaleString()})` : "No backup yet"}</p></article>
           </div>
 

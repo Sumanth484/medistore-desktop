@@ -39,6 +39,8 @@ from app.db.engine import create_db_engine
 from app.db.migrate import upgrade_to_head
 from app.domain.permissions import seed_default_roles
 from app.jobs.scheduler import JobScheduler, start_scheduler
+from app.licensing.enforcement import LicensingWriteGuardMiddleware
+from app.licensing.state import local_status
 from app.logging_setup import configure_logging
 
 APP_NAME = "Medistore"
@@ -60,6 +62,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             seed_default_roles(seed_session)
         app.state.settings = resolved
         app.state.engine = engine
+        with Session(engine) as licence_session:
+            app.state.licensing_status = local_status(
+                licence_session,
+                resolved.trial_days,
+                settings=resolved,
+            )
         scheduler: JobScheduler | None = start_scheduler(resolved, engine)
         app.state.scheduler = scheduler
         logger.info("Backend ready")
@@ -107,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             name="frontend",
         )
     app.add_middleware(HardeningMiddleware)
+    app.add_middleware(LicensingWriteGuardMiddleware)
     return app
 
 

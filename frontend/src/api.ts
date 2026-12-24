@@ -488,7 +488,9 @@ export type ExportFormat = "csv" | "xlsx" | "pdf";
 export type BackupOut = { file_name: string; created_at: string; size_bytes: number; app_version: string; schema_revision: string; label: string; sha256: string; last_audit_hash: string; last_audit_seq: number; last_sale_invoice_no: string | null; stock_value_paise: number; copied_to: string[] };
 export type BackupVerifyOut = { file_name: string; schema_revision: string };
 export type BackupRestoreOut = { file_name: string; schema_revision: string; safety_copy: string; message: string };
-export type LicenceOut = { status: string; activated: boolean; message: string; licence_id: string | null; licensee: string | null; issued_at: string | null; expires_at: string | null; days_left: number | null; features: string[]; machine_code: string; trial_ends_at: string | null; trial_days_left: number | null };
+export type LicenceBootstrapOut = { state: string; read_only: boolean; message: string; device_id: string | null; fingerprint_hint: string; trial_ends_at: string | null };
+export type LicenceStatusOut = { state: string; read_only: boolean; message: string; licence_id: string | null; expires_at: string | null; trial_ends_at: string | null; last_validation_at: string | null };
+export type LicenceOut = LicenceStatusOut;
 export type UpdateOut = { version: string; released_at: string; notes: string; sha256: string; url: string; current_version: string; is_newer: boolean };
 export type IntegrityOut = { ok: boolean; database_ok: boolean; stock_ok: boolean; mismatched_batches: string[]; audit_ok: boolean; audit_entries: number; audit_head_hash: string; checked_at: string };
 export type DiagnosticsOut = { app_version: string; schema_revision: string; database_size_bytes: number; integrity: IntegrityOut; counts: Record<string, number>; licence: LicenceOut; latest_backup: BackupOut | null; backup_count: number };
@@ -585,9 +587,16 @@ export function restoreBackup(token: string, payload: { passphrase: string; file
 export function deleteBackup(token: string, fileName: string) {
   return request<void>(`/backups/${encodeURIComponent(fileName)}`, { method: "DELETE" }, token);
 }
+export function getLicenceBootstrap() { return request<LicenceBootstrapOut>("/licence/bootstrap"); }
 export function getLicence(token: string) { return request<LicenceOut>("/licence", {}, token); }
-export function activateLicence(token: string, licenceKey: string) {
-  return request<LicenceOut>("/licence/activate", { method: "POST", body: JSON.stringify({ licence_key: licenceKey }) }, token);
+export function activateLicence(licenceKey: string) {
+  return request<LicenceOut>("/licence/activate", { method: "POST", body: JSON.stringify({ licence_key: licenceKey }) });
+}
+export function revalidateLicence(token: string) {
+  return request<LicenceOut>("/licence/revalidate", { method: "POST" }, token);
+}
+export function activateOwnerLicence(token: string, licenceKey: string) {
+  return request<LicenceOut>("/licence/activate-owner", { method: "POST", body: JSON.stringify({ licence_key: licenceKey }) }, token);
 }
 export function verifyUpdate(token: string, pkg: string) {
   return request<UpdateOut>("/updates/verify", { method: "POST", body: JSON.stringify({ package: pkg }) }, token);

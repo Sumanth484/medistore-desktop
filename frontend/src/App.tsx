@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-import { ApiError, changePassword, getCurrentUser, login, logout, setupOwner, unlock, type UserInfo } from "./api";
+import { activateLicence, ApiError, changePassword, getCurrentUser, getLicenceBootstrap, login, logout, revalidateLicence, setupOwner, unlock, type LicenceBootstrapOut, type UserInfo } from "./api";
 import Admin from "./Admin";
 import Catalogue from "./Catalogue";
 import Purchases from "./Purchases";
@@ -47,6 +47,10 @@ function App() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [activeModule, setActiveModuleState] = useState<ModuleKey>("home");
+  const [licenceBootstrap, setLicenceBootstrap] = useState<LicenceBootstrapOut | null>(null);
+  const [checkingLicence, setCheckingLicence] = useState(true);
+  const [licenceKey, setLicenceKey] = useState("");
+  const [licenceBusy, setLicenceBusy] = useState(false);
   const [navTarget, setNavTarget] = useState<{ module: ModuleKey; target: NavTarget; seq: number } | null>(null);
   const setActiveModule = (module: ModuleKey) => {
     setActiveModuleState(module);
@@ -67,6 +71,27 @@ function App() {
   };
 
   useEffect(() => {
+    const refreshLicence = () => {
+      getLicenceBootstrap()
+        .then(setLicenceBootstrap)
+        .catch((caught: unknown) => {
+          setLicenceBootstrap({
+            state: "invalid_certificate",
+            read_only: true,
+            message: caught instanceof ApiError ? caught.detail : "Unable to check licence status",
+            device_id: null,
+            fingerprint_hint: "",
+            trial_ends_at: null,
+          });
+        })
+        .finally(() => setCheckingLicence(false));
+    };
+    refreshLicence();
+    window.addEventListener("focus", refreshLicence);
+    return () => window.removeEventListener("focus", refreshLicence);
+  }, []);
+
+  useEffect(() => {
     if (!token) {
       setCheckingSession(false);
       return;
@@ -83,6 +108,31 @@ function App() {
       })
       .finally(() => setCheckingSession(false));
   }, [token]);
+
+  useEffect(() => {
+    if (!token || locked) return;
+
+    const refreshLicenceOnline = () => {
+      revalidateLicence(token)
+        .then((status) => {
+          setLicenceBootstrap((current) => current ? {
+            state: status.state,
+            read_only: status.read_only,
+            message: status.message,
+            device_id: current.device_id,
+            fingerprint_hint: current.fingerprint_hint,
+            trial_ends_at: status.trial_ends_at,
+          } : current);
+        })
+        .catch(() => {
+          // Network or certificate failures leave the last known local state in place.
+        });
+    };
+
+    refreshLicenceOnline();
+    window.addEventListener("focus", refreshLicenceOnline);
+    return () => window.removeEventListener("focus", refreshLicenceOnline);
+  }, [token, locked]);
 
   useEffect(() => {
     if (!token || locked) return;
@@ -206,6 +256,63 @@ function App() {
     }
   };
 
+  if (checkingLicence) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f3f5f2] text-[#17362b]">
+        <p className="text-sm font-semibold">Checking licence...</p>
+      </main>
+    );
+  }
+
+  const licenceNeedsActivation = licenceBootstrap !== null && !["active", "trial", "grace"].includes(licenceBootstrap.state);
+  if (licenceNeedsActivation) {
+    const handleLicenceActivate = async (event: FormEvent) => {
+      event.preventDefault();
+      setLicenceBusy(true);
+      setError("");
+      try {
+        const status = await activateLicence(licenceKey.trim());
+        setLicenceBootstrap({
+          state: status.state,
+          read_only: status.read_only,
+          message: status.message,
+          device_id: licenceBootstrap.device_id,
+          fingerprint_hint: licenceBootstrap.fingerprint_hint,
+          trial_ends_at: status.trial_ends_at,
+        });
+        setLicenceKey("");
+      } catch (caught) {
+        setError(caught instanceof ApiError ? caught.detail : "Unable to activate licence");
+      } finally {
+        setLicenceBusy(false);
+      }
+    };
+
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#17362b] px-6 font-[Aptos,sans-serif] text-[#17362b]">
+        <section className="w-full max-w-lg border border-white/20 bg-[#fbfcfa] p-6 shadow-2xl sm:p-8">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#76877f]">Medistore licence</p>
+          <h1 className="mt-2 text-3xl font-semibold">Activate this computer</h1>
+          <p className="mt-3 text-sm text-[#617068]">{licenceBootstrap.message}</p>
+          {licenceBootstrap.device_id && <p className="mt-3 font-mono text-xs text-[#617068]">Device: {licenceBootstrap.device_id}</p>}
+          {error && <p role="alert" className="mt-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
+          <form onSubmit={handleLicenceActivate} className="mt-5">
+            <label className="block text-sm font-semibold" htmlFor="licence-key">Activation key</label>
+            <input id="licence-key" value={licenceKey} onChange={(event) => setLicenceKey(event.target.value)} required className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 font-mono text-sm outline-none focus:border-[#1f7252]" />
+            <button type="submit" disabled={licenceBusy || !licenceKey.trim()} className="mt-4 h-12 w-full bg-[#1f7252] text-sm font-bold text-white disabled:opacity-50">
+              {licenceBusy ? "Activating..." : "Activate licence"}
+            </button>
+          </form>
+          {licenceBootstrap.state === "trial_expired" ? null : licenceBootstrap.state === "not_activated" || licenceBootstrap.state === "trial_expired" ? null : (
+            <button type="button" onClick={() => setLicenceBootstrap({ ...licenceBootstrap, state: "trial", read_only: false, message: "30-day trial is active." })} className="mt-3 h-10 w-full text-sm font-semibold text-[#617068]">
+              Continue with 30-day trial
+            </button>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   if (checkingSession) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#f3f5f2] text-[#17362b]">
@@ -279,6 +386,11 @@ function App() {
             </button>
           </div>
         </header>
+        {licenceBootstrap?.read_only && (
+          <div role="alert" className="border-b border-[#d6aaa4] bg-[#fff5f3] px-4 py-3 text-sm font-semibold text-[#7d3029] sm:px-6">
+            {licenceBootstrap.message} Business changes are read-only. Open System {'>'} Licence and updates to activate or renew.
+          </div>
+        )}
         {showPasswordForm && (
           <section className="mx-auto max-w-md px-6 py-4">
             <form onSubmit={handleChangePassword} className="border border-[#d9e0dc] bg-white p-5">

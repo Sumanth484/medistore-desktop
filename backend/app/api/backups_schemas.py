@@ -55,7 +55,26 @@ class BackupRestoreOut(BaseModel):
 
 
 class LicenceActivateRequest(BaseModel):
-    licence_key: str = Field(min_length=1, max_length=4000)
+    licence_key: str = Field(min_length=8, max_length=4000)
+
+
+class LicenceBootstrapOut(BaseModel):
+    state: str
+    read_only: bool
+    message: str
+    device_id: str | None
+    fingerprint_hint: str
+    trial_ends_at: datetime | None
+
+
+class LicenceStatusOut(BaseModel):
+    state: str
+    read_only: bool
+    message: str
+    licence_id: str | None
+    expires_at: datetime | None
+    trial_ends_at: datetime | None
+    last_validation_at: datetime | None
 
 
 class LicenceOut(BaseModel):
@@ -104,7 +123,7 @@ class DiagnosticsOut(BaseModel):
     database_size_bytes: int
     integrity: IntegrityOut
     counts: dict[str, int]
-    licence: LicenceOut
+    licence: LicenceStatusOut
     latest_backup: BackupOut | None
     backup_count: int
 

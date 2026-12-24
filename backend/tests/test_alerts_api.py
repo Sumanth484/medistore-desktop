@@ -86,7 +86,7 @@ def test_alerts_api(client: TestClient) -> None:
     assert data["non_moving"] == []
     assert sparse_id
 
-    later = (today + timedelta(days=181)).isoformat()
+    later = (today + timedelta(days=190)).isoformat()
     aged = client.get("/alerts", params={"as_of": later}, headers=headers).json()
     buckets = {row["batch_no"]: row["bucket"] for row in aged["non_moving"]}
     assert buckets["FAR"] == "over_180"

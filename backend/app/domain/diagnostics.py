@@ -21,8 +21,8 @@ from app.db.models import (
     User,
 )
 from app.domain.backups import BackupInfo, list_backups
-from app.domain.licence import LicenceStatus, licence_status
 from app.jobs.service import IntegrityReport, run_integrity_check
+from app.licensing.state import LicensingStatus, local_status
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class Diagnostics:
     database_size_bytes: int
     integrity: IntegrityReport
     counts: dict[str, int]
-    licence: LicenceStatus
+    licence: LicensingStatus
     latest_backup: BackupInfo | None
     backup_count: int
 
@@ -67,7 +67,7 @@ def build_diagnostics(session: Session, settings: Settings) -> Diagnostics:
         database_size_bytes=size,
         integrity=run_integrity_check(session),
         counts=counts,
-        licence=licence_status(session, settings),
+        licence=local_status(session, settings.trial_days, settings=settings),
         latest_backup=backups[0] if backups else None,
         backup_count=len(backups),
     )

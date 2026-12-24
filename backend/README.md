@@ -55,6 +55,10 @@ from `backend/.env`.
 | `MEDISTORE_TRIAL_DAYS` | `30` | Trial length before a licence is needed |
 | `MEDISTORE_LICENCE_PUBLIC_KEY_HEX` | development key | Public key that checks licence files |
 | `MEDISTORE_UPDATE_PUBLIC_KEY_HEX` | development key | Public key that checks update packages |
+| `MEDISTORE_LICENSING_SERVER_URL` | `https://licensing.medistore.local` | Central licensing HTTPS endpoint |
+| `MEDISTORE_LICENSING_PUBLIC_KEY_HEX` | development key | Public key that verifies MDL2 and MDD1 certificates |
+| `MEDISTORE_LICENSING_DEVELOPMENT` | `false` | Permit HTTP only for localhost licensing development |
+| `MEDISTORE_LICENSING_REVALIDATE_INTERVAL_HOURS` | `24` | Best-effort online revalidation interval |
 
 ## Database
 
@@ -166,8 +170,11 @@ from `backend/.env`.
 | `GET` | `/backups/passphrase` | Show the app-managed backup passphrase so the owner can write it down (owner only). |
 | `POST` | `/backups/verify` | Check a backup passphrase, integrity and schema revision (owner only). |
 | `POST` | `/backups/restore` | Replace the live database with a verified backup (owner only). Reload the window after it. |
-| `GET` | `/licence` | Licence or trial status and machine code (any signed-in user). Never blocks shop data. |
-| `POST` | `/licence/activate` | Verify and save a signed licence file (owner only). |
+| `GET` | `/licence/bootstrap` | Public localhost bootstrap status, device ID and fingerprint hint. |
+| `GET` | `/licence` | Signed-in licence state, grace/read-only status and validation timestamp. |
+| `POST` | `/licence/activate` | Machine-bound activation key request before owner setup. |
+| `POST` | `/licence/activate-owner` | Owner-only licence key change for the current device. |
+| `POST` | `/licence/revalidate` | Owner-triggered online licence revalidation. |
 | `POST` | `/updates/verify` | Check an offline signed update package (owner only). |
 | `GET` | `/system/integrity` | Database, stock ledger and audit chain check (owner only). |
 | `GET` | `/system/diagnostics` | Counts and health summary with no personal data (owner only). |
@@ -403,14 +410,20 @@ them, and every change writes an audit entry with field names only.
 
 ## Licence and updates
 
-- A licence is a signed JSON token (`MDS1.<payload>.<signature>`) made with
-  Ed25519. The app checks the signature, expiry date and optional machine code
-  with `MEDISTORE_LICENCE_PUBLIC_KEY_HEX`.
-- A fresh install starts a trial of `MEDISTORE_TRIAL_DAYS` days. Trial and
-  licence status are shown to the owner. Shop data never locks.
-- Offline update packages use the prefix `MDU1` and the update public key.
-  Verification shows version, notes and whether it is newer than the app.
-- Use `tools/licence_tool.py` to make keys, licence files and update packages.
+- A desktop creates a random device ID and Ed25519 key pair on first activation.
+  The private key is DPAPI-wrapped in the local data folder and never sent to the
+  central licensing server.
+- Licence certificates use `MDL2`, device certificates use `MDD1`, and update
+  packages retain the offline `MDU1` format. The desktop checks both certificate
+  signatures and bindings against `MEDISTORE_LICENSING_PUBLIC_KEY_HEX`.
+- A fresh install starts a 30-day local trial on bootstrap. Expired terms enter
+  offline grace; suspended, revoked or deactivated devices become read-only
+  immediately. The app never deletes local shop data.
+- Failed network revalidation never blocks startup. A scheduler pass retries at
+  the configured 24-hour interval.
+- Offline update packages use the prefix `MDU1` and
+  `MEDISTORE_UPDATE_PUBLIC_KEY_HEX`. Verification remains separate from
+  subscription licensing.
 
 ## Hardening and diagnostics
 

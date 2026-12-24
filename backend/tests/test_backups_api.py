@@ -87,7 +87,7 @@ def test_backup_restore_flow(client: TestClient) -> None:
     assert created.status_code == 201, created.text
     backup = cast(dict[str, Any], created.json())
     assert backup["file_name"].endswith(".mdb")
-    assert backup["schema_revision"] == "0013_print_jobs"
+    assert backup["schema_revision"] == "0014_subscription_licensing"
     assert backup["stock_value_paise"] == 18000
     assert backup["label"] == "manual"
     assert backup["copied_to"] == []
@@ -103,7 +103,7 @@ def test_backup_restore_flow(client: TestClient) -> None:
         headers=owner,
     )
     assert verified.status_code == 200, verified.text
-    assert verified.json()["schema_revision"] == "0013_print_jobs"
+    assert verified.json()["schema_revision"] == "0014_subscription_licensing"
     wrong_verify = client.post(
         "/backups/verify",
         json={"file_name": file_name, "passphrase": "wrong-pass-1"},
@@ -131,7 +131,7 @@ def test_backup_restore_flow(client: TestClient) -> None:
     )
     assert restored.status_code == 200, restored.text
     body = restored.json()
-    assert body["schema_revision"] == "0013_print_jobs"
+    assert body["schema_revision"] == "0014_subscription_licensing"
     assert body["safety_copy"].startswith("safety-before-restore-")
     after = client.get("/stock/batches", headers=owner)
     assert after.status_code == 200

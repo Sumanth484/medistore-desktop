@@ -2,33 +2,23 @@
 
 ## 1. Current state (grounded in code)
 
-There is **no subscription billing system** in this repository. A repository
-search for `stripe`, `razorpay`, `paddle`, `paypal`, `webhook`, `subscription`,
-`checkout`, `tenant`, `prisma`, `postgres`, `mysql`, `mongo`, `docker`
-returns no matches in application code. There is:
+MediStore now has two entitlements systems:
 
-- No payment gateway integration and no payment credentials.
-- No plan/tier catalogue, price, interval, trial-to-paid checkout or billing
-  portal.
-- No subscription webhook route (a request to any `/webhook` path returns 404).
-- No invoice/renewal/dunning/grace-period job.
-- No usage quotas or per-plan feature gating.
+- **Subscription/licensing entitlement:** the separate central licensing server
+  manages customers, subscriptions, activation keys and machine registrations.
+  The desktop stores and verifies signed `MDL2` licence and `MDD1` device
+  certificates, plus a local 30-day trial.
+- **Role entitlement:** the desktop permission system controls screens and
+  business operations for Owner, Manager, Pharmacist, Cashier and Inventory
+  roles.
 
-What exists instead is an **offline licence and trial status** plus
-**role-based entitlements**:
+The desktop remains offline-first. PostgreSQL licensing records never contain
+shop, customer, patient or stock data. A copy of the local SQLite database
+still contains all shop records and remains readable after licence expiry.
 
-- `backend/app/domain/licence.py`: trial and licence state from a signed
-  offline token. Status is informational and never blocks data access.
-- `backend/app/domain/permissions.py`: five seeded roles with permission codes.
-  Permissions control features.
-- `backend/app/domain/billing.py`, `backend/app/api/stock.py`,
-  `backend/app/api/reports.py`: role-based limits (discounts, adjustment
-  approval, cost reports).
-- `tools/licence_tool.py`: vendor CLI to generate Ed25519 keys, signed licence
-  files and update packages.
-
-`[TODO / UNCLEAR IN CODE]` for anything that looks like a subscription,
-webhook, renewal, grace period or plan quota: it is not implemented.
+The central service has no payment gateway. Payment, checkout and dunning
+remain outside this implementation. Subscription renewal is administrator-
+controlled through licence expiry and device status.
 
 ## 2. Entitlement matrix (roles and licence)
 
@@ -62,36 +52,31 @@ Notes:
 
 ### 2.2 Licence and trial states (`backend/app/domain/licence.py`)
 
-| Status | When it occurs | `activated` value | Does it block features? | Message shown |
-|---|---|---|---|---|
-| `trial` | No stored licence and `today <= trial_start + trial_days` (default 30 days) | true | No | "Trial is active for N more days." |
-| `trial_expired` | No stored licence and trial ended | false | No | "Trial period is over. Shop data stays available. Activate a licence." |
-| `active` | Valid stored licence (`MDS1` signed token), not expired, machine code matches or not set | true | No | "Licence is active." |
-| `expired` | Stored licence has `expires_at < today` | false | No | "Licence has expired. Shop data stays available." |
-| `invalid_machine` | Stored licence has a `machine_code` that differs from this PC's code | false | No | "Licence belongs to a different computer." |
-| `invalid` | Stored `setting` value fails signature or payload checks | false | No | "The saved licence file is not valid. Activate a new licence." |
+| Status | When it occurs | Business writes | Message |
+|---|---|---|---|
+| `trial` | No certificates exist and the 30-day local trial is active | Allowed | Trial is active |
+| `trial_expired` | Local trial has ended | Blocked | Activate a licence |
+| `active` | Signed licence and device certificates are valid | Allowed | Licence is active |
+| `grace` | Term expired or last validation stale but within grace | Allowed | Licence is in offline grace |
+| `expired` | Offline grace deadline passed | Blocked | Licence grace period has ended |
+| `suspended` | Central licence is suspended | Blocked immediately | Licence is suspended |
+| `revoked` | Central licence is revoked | Blocked immediately | Licence is revoked |
+| `deactivated` | Central device is deactivated, replaced or rejected | Blocked immediately | This device has been deactivated |
+| `invalid_certificate` | Token is damaged or signature/public-key checks fail | Blocked | Invalid or tampered certificate |
+| `device_mismatch` | Certificate no longer binds to this device/fingerprint | Blocked | Device mismatch; activate or request replacement |
 
-Licence payload fields (`LicencePayload`): `version` (must be 1),
-`licence_id` (1–80), `licensee` (1–160), `issued_at`, `expires_at`,
-`machine_code` (optional, max 40), `features` (list of strings).
+Licence certificates use `MDL2`, device certificates use `MDD1`. Canonical
+JSON is sorted and compact, with Ed25519 signatures in the existing token
+format. Device fingerprints are SHA-256 hashes of ordered stable Windows
+identifiers; raw identifiers are never sent to the central server.
 
-Licence token format (`app/common/signing.py`):
-`MDS1.<base64url(canonical_json)>.<base64url(ed25519_signature)>`. Canonical
-JSON sorts keys, uses compact separators `,` and `:`, ASCII only. Update
-packages use prefix `MDU1`.
+The desktop stores certificates, last successful validation and a high-water
+UTC clock in existing SQLite setting records. Clock values below the high-water
+time are ignored for expiry decisions. This is a local clock-safety limit, not
+an authenticated hardware clock.
 
-Machine code (`machine_code()`): SHA-256 of Windows `MachineGuid` from
-`HKLM\SOFTWARE\Microsoft\Cryptography`, or `platform.node()` plus
-`uuid.getnode()` when that is unavailable, formatted as 16 uppercase hex
-characters grouped as `XXXX-XXXX-XXXX-XXXX`.
-
-Trial start: first `licence_status()` call without a stored licence writes
-`setting` key `licence_trial_started` with the current date. Trial length is
-`MEDISTORE_TRIAL_DAYS` (default 30).
-
-`features` are parsed and returned in `LicenceOut` and shown in API
-responses, but **no code reads `features` to gate any screen or endpoint**.
-`[TODO / UNCLEAR IN CODE]`
+Update packages remain independent and use `MDU1` with
+`MEDISTORE_UPDATE_PUBLIC_KEY_HEX`.
 
 ### 2.3 Update verification (not a subscription feature)
 

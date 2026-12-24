@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     trial_days: int = 30
     licence_public_key_hex: str = DEV_PUBLIC_KEY_HEX
     update_public_key_hex: str = DEV_PUBLIC_KEY_HEX
+    licensing_server_url: str = "https://licensing.medistore.local"
+    licensing_public_key_hex: str = DEV_PUBLIC_KEY_HEX
+    licensing_development: bool = False
+    licensing_revalidate_interval_hours: int = 24
 
     @property
     def database_path(self) -> Path:
