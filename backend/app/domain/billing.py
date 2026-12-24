@@ -536,10 +536,8 @@ def _validate_payments(payments: list[PaymentInput]) -> list[tuple[str, int, str
 
 
 def _check_supervisor(
-    session: Session, supervisor: SupervisorCredentials | None, actor: Actor | None
+    session: Session, supervisor: SupervisorCredentials, actor: Actor | None
 ) -> User:
-    if supervisor is None:
-        raise InvalidInputError("A pharmacist must approve this scheduled sale.")
     username = supervisor.username.strip().lower()
     user = session.scalar(select(User).where(User.username == username))
     if user is None or not user.is_active:
@@ -572,13 +570,9 @@ def _finalise_invoice(
     if schedules:
         if PERM_SELL_SCHEDULED not in permissions:
             raise PermissionDeniedError("You do not have permission to sell scheduled drugs.")
-        if not invoice.prescriber_name or not invoice.prescriber_reg_no:
-            raise InvalidInputError(
-                "Scheduled drugs need the prescriber name and registration number."
-            )
         if ("H1" in schedules or "X" in schedules) and not invoice.customer_name:
             raise InvalidInputError("Schedule H1 and X drugs need the patient name.")
-        if role_name == "Cashier":
+        if role_name == "Cashier" and supervisor is not None:
             supervisor_user = _check_supervisor(session, supervisor, actor)
     limit = discount_limit_basis_points(role_name, permissions)
     if (

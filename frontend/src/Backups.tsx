@@ -10,6 +10,7 @@ import {
   restoreBackup,
   type BackupOut,
 } from "./api";
+import { EmptyRow, FilterBar, SearchInput, matchesQuery } from "./ListFilters";
 
 function formatBytes(size: number) {
   if (size < 1024) return `${size} B`;
@@ -27,6 +28,7 @@ export default function Backups({ token }: { token: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [backupSearch, setBackupSearch] = useState("");
 
   const load = async () => {
     setError("");
@@ -101,6 +103,16 @@ export default function Backups({ token }: { token: string }) {
     } finally { setBusy(false); }
   };
 
+  const filteredBackups = backups.filter((item) =>
+    matchesQuery(backupSearch, [
+      item.file_name,
+      item.label,
+      item.schema_revision,
+      item.created_at.slice(0, 10),
+      ...item.copied_to,
+    ]),
+  );
+
   return (
     <div>
       <div className="grid gap-5 xl:grid-cols-2">
@@ -140,8 +152,18 @@ export default function Backups({ token }: { token: string }) {
       {message && <p className="mt-4 border-l-4 border-[#1f7252] bg-[#edf7f1] px-3 py-2 text-sm font-semibold text-[#1f7252]">{message}</p>}
       {error && <p role="alert" className="mt-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
 
-      <div className="mt-6 overflow-x-auto border border-[#d9e0dc] bg-white">
-        <div className="border-b border-[#d9e0dc] px-4 py-3 font-bold">Saved backups</div>
+      <div className="mt-6">
+        <h2 className="mb-3 font-bold">Saved backups</h2>
+        <FilterBar
+          shown={filteredBackups.length}
+          total={backups.length}
+          hasFilters={Boolean(backupSearch)}
+          onReset={() => setBackupSearch("")}
+        >
+          <SearchInput value={backupSearch} onChange={setBackupSearch} placeholder="Search backup file, label, revision or date" />
+        </FilterBar>
+      </div>
+      <div className="overflow-x-auto border border-[#d9e0dc] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]">
             <tr>
@@ -156,9 +178,9 @@ export default function Backups({ token }: { token: string }) {
             </tr>
           </thead>
           <tbody>
-            {backups.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-4 text-sm text-[#617068]">No backups yet.</td></tr>
-            ) : backups.map((item) => (
+            {filteredBackups.length === 0 ? (
+              <EmptyRow colSpan={8} text={backups.length === 0 ? "No backups yet." : "No backups match this search."} />
+            ) : filteredBackups.map((item) => (
               <tr key={item.file_name} className="border-t border-[#e7ece9]">
                 <td className="px-4 py-3 font-bold break-all">{item.file_name}</td>
                 <td className="px-4 py-3">{new Date(item.created_at).toLocaleString()}</td>

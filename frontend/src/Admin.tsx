@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Fragment } from "react";
 import type { FormEvent, ReactNode } from "react";
 
 import {
@@ -17,18 +18,46 @@ import {
   type RoleOut,
   type UserOut,
 } from "./api";
+import {
+  DateRangeFilter,
+  EmptyRow,
+  FilterBar,
+  SearchInput,
+  SelectFilter,
+  inDateRange,
+  matchesQuery,
+} from "./ListFilters";
 
 type Tab = "staff" | "roles" | "audit";
 
-function Button({ children, onClick, disabled = false, secondary = false }: {
+const STAFF_ROLES = ["Manager", "Pharmacist", "Cashier", "Inventory"];
+
+function accountProblems(username: string, fullName: string, password: string): string[] {
+  const problems: string[] = [];
+  const name = fullName.trim();
+  const normalized = username.trim().toLowerCase();
+  if (!name) problems.push("Full name is required (1 to 100 characters).");
+  else if (name.length > 100) problems.push("Full name must be 100 characters or fewer.");
+  if (!/^[a-z0-9][a-z0-9._-]{2,49}$/.test(normalized)) {
+    problems.push(
+      "Username must be 3 to 50 characters. Use letters, digits, dot, dash or underscore. Start with a letter or digit.",
+    );
+  }
+  if (password.length < 8) problems.push("Password must have at least 8 characters.");
+  else if (password.length > 200) problems.push("Password must be 200 characters or fewer.");
+  return problems;
+}
+
+function Button({ children, onClick, disabled = false, secondary = false, type = "button" }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   secondary?: boolean;
+  type?: "button" | "submit";
 }) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled}
       className={`h-9 px-3 text-sm font-bold ${secondary ? "border border-[#bcc7c1] bg-white" : "bg-[#1f7252] text-white"} disabled:cursor-not-allowed disabled:opacity-50`}
@@ -47,6 +76,13 @@ export default function Admin({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [staffSearch, setStaffSearch] = useState("");
+  const [staffStatus, setStaffStatus] = useState("all");
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditAction, setAuditAction] = useState("all");
+  const [auditFrom, setAuditFrom] = useState("");
+  const [auditTo, setAuditTo] = useState("");
+  const [expandedAuditId, setExpandedAuditId] = useState("");
 
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
@@ -56,7 +92,7 @@ export default function Admin({ token }: { token: string }) {
 
   const loadUsers = () => listUsers(token).then(setUsers);
   const loadRoles = () => listRoles(token).then(setRoles);
-  const loadAudit = () => Promise.all([listAudit(token), verifyAudit(token)]).then(([rows, check]) => {
+  const loadAudit = () => Promise.all([listAudit(token, 200), verifyAudit(token)]).then(([rows, check]) => {
     setAudit(rows);
     setAuditCheck(check);
   });
@@ -74,6 +110,9 @@ export default function Admin({ token }: { token: string }) {
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
+    const problems = accountProblems(username, fullName, password);
+    if (!STAFF_ROLES.includes(roleName)) problems.push("Choose a staff role: Manager, Pharmacist, Cashier or Inventory.");
+    if (problems.length) { setError(problems.join(" ")); return; }
     setBusy(true);
     setError("");
     try {
@@ -147,6 +186,26 @@ export default function Admin({ token }: { token: string }) {
     }
   };
 
+  const filteredUsers = users.filter((user) => {
+    if (staffStatus === "active" && !user.is_active) return false;
+    if (staffStatus === "inactive" && user.is_active) return false;
+    return matchesQuery(staffSearch, [user.full_name, user.username, user.role]);
+  });
+
+  const auditActions = Array.from(new Set(audit.map((entry) => entry.action))).sort();
+  const filteredAudit = audit.filter((entry) => {
+    if (auditAction !== "all" && entry.action !== auditAction) return false;
+    if (!inDateRange(entry.created_at, auditFrom, auditTo)) return false;
+    return matchesQuery(auditSearch, [
+      entry.username,
+      entry.action,
+      entry.summary,
+      entry.entity_type,
+      entry.detail,
+      entry.seq,
+    ]);
+  });
+
   return (
     <section>
       <div className="mb-6 flex items-end justify-between gap-4">
@@ -170,7 +229,7 @@ export default function Admin({ token }: { token: string }) {
       {tab === "staff" && (
         <>
           {showCreate && (
-            <form onSubmit={handleCreate} className="mb-5 border border-[#d9e0dc] bg-white p-5">
+            <form onSubmit={handleCreate} noValidate className="mb-5 border border-[#d9e0dc] bg-white p-5">
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="text-sm font-semibold">Full name
                   <input value={fullName} onChange={(event) => setFullName(event.target.value)} required className="mt-2 h-10 w-full border border-[#bcc7c1] px-3" />
@@ -183,27 +242,44 @@ export default function Admin({ token }: { token: string }) {
                 </label>
                 <label className="text-sm font-semibold">Role
                   <select value={roleName} onChange={(event) => setRoleName(event.target.value)} className="mt-2 h-10 w-full border border-[#bcc7c1] bg-white px-3">
-                    {roles.length ? roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>) : ["Owner", "Manager", "Pharmacist", "Cashier", "Inventory"].map((role) => <option key={role}>{role}</option>)}
+                    {(roles.length ? roles.map((role) => role.name) : STAFF_ROLES).filter((name) => name !== "Owner").map((name) => <option key={name} value={name}>{name}</option>)}
                   </select>
                 </label>
               </div>
+              <p className="mt-3 text-xs text-[#617068]">
+                Full name: 1 to 100 characters. Username: 3 to 50 characters, letters, digits, dot, dash or underscore, start with a letter or digit. Password: at least 8 characters. Only one Owner exists per shop; add Manager, Pharmacist, Cashier or Inventory staff.
+              </p>
               <label className="mt-4 flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={mustChangePassword} onChange={(event) => setMustChangePassword(event.target.checked)} />
                 Require password change at next sign-in
               </label>
               <div className="mt-5 flex gap-2">
-                <Button disabled={busy}>Create staff</Button>
+                <Button type="submit" disabled={busy}>Create staff</Button>
                 <span className="contents"><Button secondary onClick={() => setShowCreate(false)}>Cancel</Button></span>
               </div>
             </form>
           )}
+          <FilterBar
+            shown={filteredUsers.length}
+            total={users.length}
+            hasFilters={Boolean(staffSearch || staffStatus !== "all")}
+            onReset={() => { setStaffSearch(""); setStaffStatus("all"); }}
+          >
+            <SearchInput value={staffSearch} onChange={setStaffSearch} placeholder="Search name, username or role" />
+            <SelectFilter
+              label="Status"
+              value={staffStatus}
+              onChange={setStaffStatus}
+              options={[["all", "All"], ["active", "Active"], ["inactive", "Disabled"]]}
+            />
+          </FilterBar>
           <div className="overflow-x-auto border border-[#d9e0dc] bg-white">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Staff</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Actions</th></tr></thead>
-              <tbody>{users.map((user) => (
+              <tbody>{filteredUsers.length === 0 ? <EmptyRow colSpan={4} text="No staff match these filters." /> : filteredUsers.map((user) => (
                 <tr key={user.id} className="border-t border-[#e7ece9]">
                   <td className="px-4 py-3"><div className="font-bold">{user.full_name}</div><div className="text-xs text-[#617068]">{user.username}</div></td>
-                  <td className="px-4 py-3"><select value={user.role} disabled={busy} onChange={(event) => changeUser(user, { role: event.target.value })} className="h-9 border border-[#bcc7c1] bg-white px-2"><option>Owner</option><option>Manager</option><option>Pharmacist</option><option>Cashier</option><option>Inventory</option></select></td>
+                  <td className="px-4 py-3">{user.role === "Owner" ? <span className="font-semibold">Owner</span> : <select value={user.role} disabled={busy} onChange={(event) => changeUser(user, { role: event.target.value })} className="h-9 border border-[#bcc7c1] bg-white px-2">{STAFF_ROLES.map((name) => <option key={name}>{name}</option>)}</select>}</td>
                   <td className="px-4 py-3"><span className={user.is_active ? "text-[#1f7252]" : "text-[#a33a32]"}>{user.is_active ? "Active" : "Disabled"}</span>{user.locked_until && <div className="text-xs text-[#a33a32]">Locked</div>}</td>
                   <td className="px-4 py-3"><div className="flex gap-2"><Button secondary disabled={busy} onClick={() => resetUserPassword(user)}>Reset password</Button>{user.locked_until && <Button secondary disabled={busy} onClick={() => unlock(user)}>Unlock</Button>}<Button secondary disabled={busy} onClick={() => changeUser(user, { is_active: !user.is_active })}>{user.is_active ? "Disable" : "Enable"}</Button></div></td>
                 </tr>
@@ -235,9 +311,49 @@ export default function Admin({ token }: { token: string }) {
       {tab === "audit" && (
         <>
           {auditCheck && <div className={`mb-5 border px-4 py-3 text-sm font-bold ${auditCheck.valid ? "border-[#87ad98] bg-[#edf7f1] text-[#1f7252]" : "border-[#d6aaa4] bg-[#fff5f3] text-[#a33a32]"}`}>{auditCheck.valid ? `Audit chain verified: ${auditCheck.entries} entries` : `Audit chain broken at sequence ${auditCheck.broken_at_seq}`}</div>}
+          <FilterBar
+            shown={filteredAudit.length}
+            total={audit.length}
+            hasFilters={Boolean(auditSearch || auditAction !== "all" || auditFrom || auditTo)}
+            onReset={() => { setAuditSearch(""); setAuditAction("all"); setAuditFrom(""); setAuditTo(""); }}
+          >
+            <SearchInput value={auditSearch} onChange={setAuditSearch} placeholder="Search user, action, summary or detail" />
+            <SelectFilter
+              label="Action"
+              value={auditAction}
+              onChange={setAuditAction}
+              options={[["all", "All"], ...auditActions.map((action) => [action, action] as [string, string])]}
+            />
+            <DateRangeFilter from={auditFrom} to={auditTo} onFrom={setAuditFrom} onTo={setAuditTo} />
+          </FilterBar>
           <div className="overflow-x-auto border border-[#d9e0dc] bg-white">
-            <table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Sequence</th><th className="px-4 py-3">Time</th><th className="px-4 py-3">User</th><th className="px-4 py-3">Action</th><th className="px-4 py-3">Summary</th></tr></thead>
-              <tbody>{audit.map((entry) => <tr key={entry.id} className="border-t border-[#e7ece9]"><td className="px-4 py-3">{entry.seq}</td><td className="px-4 py-3">{new Date(entry.created_at).toLocaleString()}</td><td className="px-4 py-3">{entry.username ?? "System"}</td><td className="px-4 py-3">{entry.action}</td><td className="px-4 py-3">{entry.summary}</td></tr>)}</tbody>
+            <table className="w-full text-left text-sm"><thead className="bg-[#eef2ef] text-xs uppercase text-[#617068]"><tr><th className="px-4 py-3">Sequence</th><th className="px-4 py-3">Time</th><th className="px-4 py-3">User</th><th className="px-4 py-3">Action</th><th className="px-4 py-3">Summary</th><th className="px-4 py-3"></th></tr></thead>
+              <tbody>{filteredAudit.length === 0 ? <EmptyRow colSpan={6} text="No audit entries match these filters." /> : filteredAudit.map((entry) => (
+                <Fragment key={entry.id}>
+                  <tr className="border-t border-[#e7ece9]">
+                    <td className="px-4 py-3">{entry.seq}</td>
+                    <td className="px-4 py-3">{new Date(entry.created_at).toLocaleString()}</td>
+                    <td className="px-4 py-3">{entry.username ?? "System"}</td>
+                    <td className="px-4 py-3">{entry.action}</td>
+                    <td className="px-4 py-3">{entry.summary}</td>
+                    <td className="px-4 py-3">
+                      {entry.detail && (
+                        <button type="button" onClick={() => setExpandedAuditId((current) => (current === entry.id ? "" : entry.id))} className="h-8 border border-[#bcc7c1] bg-white px-2 text-xs font-bold">
+                          {expandedAuditId === entry.id ? "Hide" : "Details"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {expandedAuditId === entry.id && entry.detail && (
+                    <tr className="border-t border-[#edf0ee] bg-[#f7f9f7]">
+                      <td colSpan={6} className="px-4 py-3">
+                        <p className="mb-1 text-xs font-bold uppercase text-[#617068]">Entity: {entry.entity_type ?? "-"}</p>
+                        <pre className="whitespace-pre-wrap break-words text-xs text-[#17362b]">{entry.detail}</pre>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}</tbody>
             </table>
           </div>
         </>

@@ -190,13 +190,26 @@ signed-in user but appear only when Billing is reachable.
    (client check, server re-checks).
 4. Fill customer, prescription and payment details in the right panel. Remove
    wrong lines from the cart table.
-5. Click "Save bill" (`POST /sales/invoices`) or "Hold bill"
-   (`POST /sales/held-bills`). On success the cart clears and the screen
-   switches to "Invoices" or "Held bills".
+5. Click "Save & print" (`POST /sales/invoices`) or "Hold"
+   (`POST /sales/held-bills`). On save the cart clears and the screen switches
+   to "Invoices". If `printers.auto_print` is true, the screen then calls
+   `POST /sales/invoices/{invoice_id}/print`, and the backend sends the saved
+   bill directly to the selected Windows thermal printer queue. On hold the
+   screen switches to "Held bills".
 
-The cart line has no edit control after adding; remove and re-add to change a
-line. Discount is not editable in this UI (always 0) even though the API
-accepts `discount_paise`. `[TODO / UNCLEAR IN CODE]`
+The cart line has an "Edit" button. The inline editor changes product, batch,
+quantity, unit price, discount (₹ per line) and batch override reason. The
+backend receipt builder (`app/printing/receipt.py`) uses the shop name,
+address, phone, GSTIN and drug licence from settings as the header, the
+customer details, date/time, medicine lines with batch/expiry/HSN/GST, totals,
+payments and the `invoice_layout.footer_note` as the footer. It reads the saved
+invoice from SQLite and never recalculates tax or totals.
+
+Printing goes through `app/printing/spooler.py` (pywin32 `win32print`, RAW
+ESC/POS job). It needs the HPRT Windows driver installed and selected in
+Settings > Printers. See `docs/PRINTER_SETUP.md` for setup and the hardware
+test checklist. If printing fails, the sale stays saved and the screen shows
+"Bill ... saved. Printing failed: ..." with **Retry printing**.
 
 **Fields and validation**
 
@@ -211,16 +224,17 @@ accepts `discount_paise`. `[TODO / UNCLEAR IN CODE]`
 | Customer name | text | no | Server max 120; required for Schedule H1/X drugs | empty; filled from selected customer |
 | Phone | text | no | Server max 30 | empty; filled from selected customer |
 | State | text | no | Server max 80; used for inter-state IGST when it differs from shop GST state `[TODO / UNCLEAR IN CODE]` see note below | empty |
-| Prescriber | text | conditional | Required (with reg no.) when any line product has schedule H, H1 or X | empty |
-| Reg. no. | text | conditional | Server max 60; required with prescriber for scheduled drugs | empty |
+| Prescriber | text | no | Optional, even for scheduled drugs | empty |
+| Reg. no. | text | no | Optional; server max 60 | empty |
 | Prescription ref. | text | no | Server max 60 | empty |
 | Cash ₹ | number (in payment panel) | no | Each payment amount `>= 1` paise; mode `cash` | empty |
 | UPI ₹ | number | no | Mode `upi` | empty |
 | Card ₹ | number | no | Mode `card` | empty |
 | Credit ₹ | number | no | **Gap:** the UI sends mode `credit`; backend `PAYMENT_MODES` is `cash, card, upi, bank, cheque, other` and rejects `credit` with 422. Credit is instead computed as unpaid total on the server. `[TODO / UNCLEAR IN CODE]` | empty |
 | Payment reference | text | no | Server max 60; same reference copied to each row | empty |
-| Supervisor username | text | conditional | Required when a Cashier bills scheduled drugs; must be another active user with `sales.sell_scheduled`; backend rejects self-approval | empty |
-| Supervisor password | password | conditional | Verified against supervisor hash; failure -> 422 "Supervisor sign-in failed." | empty |
+| Supervisor username | text | optional | Shown when the cart has a scheduled drug. If supplied, must be another active user with `sales.sell_scheduled`; backend rejects self-approval | empty |
+| Cart line Edit | button | n/a | Opens inline editor for product, batch, quantity, unit price, discount (₹ per line) and batch override reason | n/a |
+| Supervisor password | password | optional | Verified against supervisor hash when a username is supplied; failure -> 422 "Supervisor sign-in failed." | empty |
 
 Cart payment check in UI: sum of payment rows must equal the displayed cart
 total (`unit_price - discount` × qty, excluding tax display; server computes
@@ -237,9 +251,8 @@ relying on IGST from UI.
 - Prices are tax-inclusive. Taxable and tax split: `taxable = net * 10000 /
   (10000 + gst_bp)` rounded; intra-state splits tax into equal CGST/SGST,
   inter-state puts all tax in IGST.
-- Any schedule H/H1/X line requires caller `sales.sell_scheduled`, prescriber
-  name and reg no.; H1/X also need `customer_name` (patient name).
-- Cashier with scheduled lines requires supervisor username/password.
+- Any schedule H/H1/X line requires caller `sales.sell_scheduled`; prescriber and registration details are optional; H1/X also need `customer_name` (patient name).
+- Supervisor username/password is optional for scheduled lines. If a username is supplied, the backend checks the password and permission.
 - Discount above role limit rejected; see the table in
   `00-INDEX.md`.
 - Payment modes allowed: `cash, card, upi, bank, cheque, other`. Payments
@@ -259,7 +272,7 @@ relying on IGST from UI.
 | Load products/customers/bills | `GET /catalogue/products`, `GET /customers`, `GET /sales/held-bills`, `GET /sales/invoices`, `GET /sales/h1-register`, `GET /sales/returns` | 200 lists | Inline error |
 | Choose product | `GET /stock/batches?product_id=&in_stock_only=true` | 200 batches | Inline error |
 | Add to bill | none (client state) | Line added | Inline messages for missing batch/qty or missing override reason |
-| Save bill | `POST /sales/invoices` | 201 `SaleInvoiceOut`; cart resets; view switches to Invoices | 403 no bill permission; 422 rule failures; 404 missing product/batch/customer; 401/423 session |
+| Save & print | `POST /sales/invoices`, then `POST /sales/invoices/{id}/print` when `auto_print` is on | 201 `SaleInvoiceOut`; cart resets; view switches to Invoices; print notice shows success or failure with Retry | 403 no bill permission; 422 rule failures; 404 missing product/batch/customer; 401/423 session; print errors -> 422 no printer, 503 offline/submission |
 | Hold bill | `POST /sales/held-bills` | 201 held invoice; view switches to Held bills | Same class of errors |
 
 ### 4.2 Tab: Held bills
@@ -270,14 +283,15 @@ cash, and Discard.
 | Action | Endpoint | Success | Errors / notes |
 |---|---|---|---|
 | Resume | none | Copies held bill fields and lines into New bill cart and switches tab | Does not call `PUT /sales/held-bills/{id}`; saving creates a new bill. Update API exists but no UI uses it. `[TODO / UNCLEAR IN CODE]` |
-| Finalise cash | `POST /sales/held-bills/{id}/finalise` | 200 finalised `SaleInvoiceOut`; refresh held and invoices | Uses `window.prompt` for cash amount; client forces cash equal to bill total; sends no supervisor credentials (scheduled held bill with Cashier actor would fail server check) |
+| Finalise cash | `POST /sales/held-bills/{id}/finalise` | 200 finalised `SaleInvoiceOut`; refresh held and invoices; auto print runs when enabled | Uses `window.prompt` for cash amount; client forces cash equal to bill total; sends no supervisor credentials (optional, so the bill finalises without approval) |
 | Discard | `DELETE /sales/held-bills/{id}` | 204; list refreshes | 422 "Finalised invoices cannot be changed." if not held; 404 if missing |
 
 ### 4.3 Tab: Invoices
 
-Read-only table of finalised invoices (`GET /sales/invoices`): invoice number,
-customer (or "Walk-in"), date, status, total. No detail view, print, or PDF
-export exists. `[TODO / UNCLEAR IN CODE]`
+Table of finalised invoices (`GET /sales/invoices`): invoice number,
+customer (or "Walk-in"), date, status, total, and a "Reprint" button that
+calls `POST /sales/invoices/{id}/print` to create a new print attempt. No
+invoice detail view or PDF export exists. `[TODO / UNCLEAR IN CODE]`
 
 ### 4.4 Tab: H1 register
 
@@ -707,9 +721,12 @@ export endpoints.
 `GET /reports/{report_name}/export?format=csv|xlsx|pdf` with current date
 filters. The response is a file download named
 `{report_name}-{YYYYMMDD-HHMMSS}.{format}`. Cost reports need Cost permission.
-Unknown report name -> 404. Note: the UI uses the same `filters` for
-valuation, so date filters are sent but the endpoint ignores them except
-`as_of`.
+Unknown report name -> 404. In the desktop app the file is saved through the
+pywebview bridge `window.pywebview.api.save_file` (`desktop/main.py:NativeApi`),
+which opens a save dialog; the Reports screen shows the saved path. In a
+browser preview the download uses a normal link download. Note: the UI uses
+the same `filters` for valuation, so date filters are sent but the endpoint
+ignores them except `as_of`.
 
 ---
 
@@ -771,7 +788,11 @@ user; `PUT /settings/{group}` needs `admin.users_licence_restore`.
 (`shop_profile`, `gst`, `drug_licences`, `invoice_layout`, `printers`,
 `backup_targets`), edit the generated fields, click "Save settings". Success
 reloads the saved group. Every save writes an audit entry with changed field
-names only.
+names only. The `printers` group uses the dedicated
+`frontend/src/PrinterSettings.tsx` panel instead of generated fields: it lists
+Windows queues (`GET /printer/queues`), saves through `PUT /printer/settings`,
+shows `GET /printer/status`, runs `POST /printer/test`, and lists
+`GET /printer/jobs`. See `docs/PRINTER_SETUP.md`.
 
 ### Fields (validated in `backend/app/domain/shop_settings.py`; extra fields
 are forbidden by Pydantic `extra="forbid"`)
@@ -799,9 +820,17 @@ are forbidden by Pydantic `extra="forbid"`)
 | invoice_layout.show_drug_licences | checkbox | no | boolean | true |
 | invoice_layout.show_prescriber | checkbox | no | boolean | true |
 | invoice_layout.show_batch_expiry | checkbox | no | boolean | true |
-| printers.invoice_printer | text | no | max 120 | "" |
-| printers.report_printer | text | no | max 120 | "" |
-| printers.label_printer | text | no | max 120 | "" |
+| printers.invoice_printer | select (Windows queue; API text) | no | max 120; validated against the queue before each print | "" |
+| printers.report_printer | text (not in printer panel) | no | max 120 | "" |
+| printers.label_printer | text (not in printer panel) | no | max 120 | "" |
+| printers.paper_width_mm | number | no | 58 to 112 | 80 |
+| printers.chars_per_line | number | no | 24 to 64 | 48 |
+| printers.auto_print | checkbox | no | boolean | true |
+| printers.copies | number | no | 1 to 5 | 1 |
+| printers.cutter_enabled | checkbox | no | boolean | false |
+| printers.cut_mode | select | no | `partial`, `full` | partial |
+| printers.code_page | select | no | `cp437`, `cp850`, `cp858`, `cp1252` | cp437 |
+| printers.feed_lines | number | no | 0 to 10 | 3 |
 | backup_targets.local_folder | text | no | max 260 | "" |
 | backup_targets.usb_folder | text | no | max 260 | "" |
 | backup_targets.cloud_folder | text | no | max 260 | "" |
@@ -973,6 +1002,6 @@ sale_invoices, cash_shifts, stock_counts, and the audit head hash.
 - No user self-service password change despite `must_change_password`.
 - Billing UI `credit` payment mode mismatch; Catalogue UI reason-code
   mismatch; Inventory Review status mismatch; Rates document-type mismatch.
-- No invoice print/PDF, no barcode scan integration in Billing, no discount
-  field in Billing, no report date-staff/supplier filter controls, no role
-  creation, no update installer action.
+- No invoice PDF export, no barcode scan integration in Billing, no report
+  date-staff/supplier filter controls, no role creation, no update installer
+  action.

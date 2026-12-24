@@ -252,7 +252,7 @@ def test_reset_password_revokes_sessions(db_session: Session, settings: Settings
     assert result.context.must_change_password is True
 
 
-def test_last_active_owner_cannot_be_disabled_or_demoted(
+def test_owner_is_unique_and_cannot_be_disabled_or_demoted(
     db_session: Session, settings: Settings
 ) -> None:
     owner_id = _owner(db_session)
@@ -260,16 +260,23 @@ def test_last_active_owner_cannot_be_disabled_or_demoted(
         update_user(db_session, owner_id, is_active=False)
     with pytest.raises(InvalidInputError):
         update_user(db_session, owner_id, role_name="Cashier")
-    second = create_user(
+    with pytest.raises(InvalidInputError):
+        create_user(
+            db_session,
+            username="owner2",
+            full_name="Second Owner",
+            password=PASSWORD,
+            role_name="Owner",
+        )
+    cashier = create_user(
         db_session,
-        username="owner2",
-        full_name="Second Owner",
+        username="cashier",
+        full_name="Cashier",
         password=PASSWORD,
-        role_name="Owner",
+        role_name="Cashier",
     )
-    assert second.id != owner_id
-    disabled = update_user(db_session, owner_id, is_active=False)
-    assert disabled.is_active is False
+    with pytest.raises(InvalidInputError):
+        update_user(db_session, cashier.id, role_name="Owner")
 
 
 def test_role_permissions_update_and_owner_guard(db_session: Session) -> None:

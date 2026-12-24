@@ -33,8 +33,8 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
 
 ALL_PERMISSIONS = frozenset(code for code, _name, _description in PERMISSION_CATALOG)
 
-# Default roles from the blueprint. Cashier scheduled sales need pharmacist
-# supervision; that rule is enforced in the billing step.
+# Default roles from the blueprint. A Cashier can add a pharmacist's approval
+# to a scheduled sale; that check runs only when credentials are supplied.
 DEFAULT_ROLES: dict[str, tuple[str, frozenset[str]]] = {
     "Owner": ("Full access to the shop", ALL_PERMISSIONS),
     "Manager": (

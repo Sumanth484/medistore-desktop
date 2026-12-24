@@ -108,6 +108,14 @@ class PrinterSettings(_SettingsModel):
     invoice_printer: str = Field(default="", max_length=120)
     report_printer: str = Field(default="", max_length=120)
     label_printer: str = Field(default="", max_length=120)
+    paper_width_mm: int = Field(default=80, ge=58, le=112)
+    chars_per_line: int = Field(default=48, ge=24, le=64)
+    auto_print: bool = True
+    copies: int = Field(default=1, ge=1, le=5)
+    cutter_enabled: bool = False
+    cut_mode: Literal["partial", "full"] = "partial"
+    code_page: Literal["cp437", "cp850", "cp858", "cp1252"] = "cp437"
+    feed_lines: int = Field(default=3, ge=0, le=10)
 
 
 class BackupTargetsSettings(_SettingsModel):

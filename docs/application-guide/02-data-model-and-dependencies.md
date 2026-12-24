@@ -601,8 +601,8 @@ services.
     - Direct finalised bill: `POST /sales/invoices` with at least one line,
       a unique `request_key`, and payments. Needs a product with an in-stock,
       non-expired, non-quarantined batch (or explicit valid batch). Scheduled
-      drugs need prescriber details; H1/X also need a patient name; a Cashier
-      needs supervisor credentials. Credit sales need a customer with enough
+      H1/X need a patient name; prescriber details are optional; a Cashier
+      can add optional supervisor credentials. Credit sales need a customer with enough
       credit left.
 14. **Sale returns** (`POST /sales/returns`, needs `sales.cancel_or_refund`);
     restock true adds stock back to the original batch. Credit refunds need a

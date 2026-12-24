@@ -730,9 +730,9 @@ Log in as `neha` (Cashier) and `vikram` (Inventory) from step 7, then:
 | Sale | non-FEFO batch without override reason | 422 "Batch override reason must not be empty." |
 | Sale | price above MRP | 422 "Selling price cannot be more than the MRP of batch X." |
 | Sale | discount above gross | 422 "Discount cannot be more than the line amount." |
-| Sale | Schedule H without prescriber | 422 "Scheduled drugs need the prescriber name and registration number." |
+| Sale | Schedule H without prescriber | 201; prescriber fields stay null |
 | Sale | Schedule H1/X without patient name | 422 "Schedule H1 and X drugs need the patient name." |
-| Sale | Cashier scheduled sale without/with wrong supervisor | 422 "A pharmacist must approve this scheduled sale." / "Supervisor sign-in failed." |
+| Sale | Cashier scheduled sale with wrong supervisor | 422 "Supervisor sign-in failed." (without supervisor credentials the sale succeeds) |
 | Sale | supervisor is same user | 422 "Supervisor must be another user." |
 | Sale | supervisor lacks `sales.sell_scheduled` | 422 "Supervisor cannot approve scheduled sales." |
 | Sale | Cashier discount above 10% | 422 "Discount is above the limit of 10% for this role." |

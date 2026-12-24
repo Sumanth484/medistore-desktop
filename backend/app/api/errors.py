@@ -15,6 +15,10 @@ from app.domain.errors import (
     InvalidInputError,
     NotFoundError,
     PermissionDeniedError,
+    PrinterNotConfiguredError,
+    PrinterOfflineError,
+    PrinterQueueUnavailableError,
+    PrintSubmissionError,
     SessionInvalidError,
     SessionLockedError,
 )
@@ -30,6 +34,10 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     SessionInvalidError: status.HTTP_401_UNAUTHORIZED,
     SessionLockedError: status.HTTP_423_LOCKED,
     PermissionDeniedError: status.HTTP_403_FORBIDDEN,
+    PrinterNotConfiguredError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    PrinterQueueUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    PrinterOfflineError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    PrintSubmissionError: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
 

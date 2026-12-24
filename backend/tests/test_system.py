@@ -218,11 +218,11 @@ def test_system_endpoints(tmp_path: Path) -> None:
         assert diagnostics.status_code == 200, diagnostics.text
         diag = diagnostics.json()
         assert diag["app_version"] == "0.1.0"
-        assert diag["schema_revision"] == "0012_inventory_control"
+        assert diag["schema_revision"] == "0013_print_jobs"
         assert diag["counts"]["products"] == 1
         assert diag["counts"]["batches"] == 1
         assert diag["backup_count"] == 1
-        assert diag["latest_backup"]["schema_revision"] == "0012_inventory_control"
+        assert diag["latest_backup"]["schema_revision"] == "0013_print_jobs"
         assert diag["licence"]["status"] == "active"
         assert diag["integrity"]["ok"] is True
         assert client.get("/system/diagnostics", headers=manager).status_code == 403

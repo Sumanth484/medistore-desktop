@@ -87,5 +87,5 @@ def test_migration_creates_app_meta_and_records_revision(settings: Settings) -> 
             )
     finally:
         engine.dispose()
-    assert revision == "0012_inventory_control"
+    assert revision == "0013_print_jobs"
     assert {"app_meta", "alembic_version"} <= tables

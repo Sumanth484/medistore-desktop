@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response, status
 
 from app.api.deps import BearerToken, CurrentUser, DbSession
-from app.api.schemas import ChangePasswordRequest, LoginRequest, LoginResponse, UnlockRequest, UserInfo
+from app.api.schemas import (
+    ChangePasswordRequest,
+    LoginRequest,
+    LoginResponse,
+    UnlockRequest,
+    UserInfo,
+)
 from app.api.serializers import user_info
 from app.config import Settings
 from app.domain.auth import authenticate, change_password, login, logout, unlock_session

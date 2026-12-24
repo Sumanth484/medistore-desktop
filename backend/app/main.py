@@ -22,6 +22,8 @@ from app.api.errors import register_error_handlers
 from app.api.hardening import HardeningMiddleware
 from app.api.health import router as health_router
 from app.api.number_series import router as number_series_router
+from app.api.printer import router as printer_router
+from app.api.printer import sales_router as printer_sales_router
 from app.api.purchases import purchases_router, suppliers_router
 from app.api.reports import router as reports_router
 from app.api.roles import router as roles_router
@@ -90,6 +92,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(suppliers_router)
     app.include_router(purchases_router)
     app.include_router(billing_router)
+    app.include_router(printer_router)
+    app.include_router(printer_sales_router)
     app.include_router(customers_router)
     app.include_router(cash_shifts_router)
     app.include_router(alerts_router)

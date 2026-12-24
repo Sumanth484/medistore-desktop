@@ -46,6 +46,10 @@ try {
         --collect-submodules uvicorn `
         --collect-submodules alembic `
         --collect-submodules sqlalchemy.dialects `
+        --hidden-import win32print `
+        --hidden-import win32api `
+        --hidden-import win32con `
+        --collect-all pywin32_system32 `
         package_backend.py
     if ($LASTEXITCODE -ne 0) { throw "Backend packaging failed" }
 } finally {

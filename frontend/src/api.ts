@@ -123,7 +123,12 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = typeof body?.detail === "string" ? body.detail : "Request failed";
+    let detail = "Request failed";
+    if (typeof body?.detail === "string") detail = body.detail;
+    else if (Array.isArray(body?.detail)) {
+      const parts = body.detail.map((item: { msg?: string }) => item?.msg ?? "").filter(Boolean);
+      if (parts.length) detail = parts.join(" ");
+    }
     throw new ApiError(response.status, detail);
   }
   return body as T;
@@ -230,20 +235,28 @@ export function verifyAudit(token: string) {
   return request<AuditVerifyResponse>("/audit/verify", {}, token);
 }
 
-export function listManufacturers(token: string) {
-  return request<ManufacturerOut[]>("/catalogue/manufacturers", {}, token);
+export function listManufacturers(token: string, includeInactive = false) {
+  const query = includeInactive ? "?include_inactive=true" : "";
+  return request<ManufacturerOut[]>(`/catalogue/manufacturers${query}`, {}, token);
 }
 export function createManufacturer(token: string, name: string) {
   return request<ManufacturerOut>("/catalogue/manufacturers", { method: "POST", body: JSON.stringify({ name }) }, token);
 }
-export function listSalts(token: string) {
-  return request<SaltOut[]>("/catalogue/salts", {}, token);
+export function updateManufacturer(token: string, manufacturerId: string, payload: Partial<{ name: string; is_active: boolean }>) {
+  return request<ManufacturerOut>(`/catalogue/manufacturers/${manufacturerId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function listSalts(token: string, includeInactive = false) {
+  const query = includeInactive ? "?include_inactive=true" : "";
+  return request<SaltOut[]>(`/catalogue/salts${query}`, {}, token);
 }
 export function createSalt(token: string, name: string) {
   return request<SaltOut>("/catalogue/salts", { method: "POST", body: JSON.stringify({ name }) }, token);
 }
-export function listProducts(token: string, search = "") {
-  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+export function updateSalt(token: string, saltId: string, payload: Partial<{ name: string; is_active: boolean }>) {
+  return request<SaltOut>(`/catalogue/salts/${saltId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
+}
+export function listProducts(token: string, search = "", includeInactive = false) {
+  const query = queryString({ search, include_inactive: includeInactive ? "true" : undefined });
   return request<ProductOut[]>(`/catalogue/products${query}`, {}, token);
 }
 export function duplicateCheck(token: string, name: string) {
@@ -304,7 +317,7 @@ export function quarantineBatch(token: string, batchId: string, reason: string) 
 export function releaseBatch(token: string, batchId: string, note: string) {
   return request<BatchOut>(`/stock/batches/${batchId}/release`, { method: "POST", body: JSON.stringify({ note }) }, token);
 }
-export function listLedger(token: string, limit = 100) {
+export function listLedger(token: string, limit = 500) {
   return request<LedgerOut[]>(`/stock/ledger?limit=${limit}`, {}, token);
 }
 
@@ -316,8 +329,8 @@ export type SupplierAgeingOut = { supplier_id: string; supplier_name: string; ou
 export type PurchaseReturnLineOut = { id: string; invoice_line_id: string; product_id: string; product_name: string; batch_id: string; quantity_base: number; line_total_paise: number; tax_amount_paise: number; total_paise: number };
 export type PurchaseReturnOut = { id: string; debit_note_no: string; supplier_id: string; supplier_name: string; invoice_id: string; return_date: string; total_paise: number; reason: string; lines: PurchaseReturnLineOut[] };
 
-export function listSuppliers(token: string, search = "") {
-  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+export function listSuppliers(token: string, search = "", includeInactive = false) {
+  const query = queryString({ search, include_inactive: includeInactive ? "true" : undefined });
   return request<SupplierOut[]>(`/suppliers${query}`, {}, token);
 }
 export function createSupplier(token: string, payload: { name: string; phone: string | null; gstin: string | null; address: string | null }) {
@@ -326,14 +339,14 @@ export function createSupplier(token: string, payload: { name: string; phone: st
 export function updateSupplier(token: string, supplierId: string, payload: Partial<{ name: string; phone: string | null; gstin: string | null; address: string | null; is_active: boolean }>) {
   return request<SupplierOut>(`/suppliers/${supplierId}`, { method: "PATCH", body: JSON.stringify(payload) }, token);
 }
-export function listPurchaseInvoices(token: string) {
-  return request<PurchaseInvoiceOut[]>("/purchases/invoices", {}, token);
+export function listPurchaseInvoices(token: string, filters: { supplier_id?: string; from_date?: string; to_date?: string } = {}) {
+  return request<PurchaseInvoiceOut[]>(`/purchases/invoices${queryString(filters)}`, {}, token);
 }
 export function postPurchaseInvoice(token: string, payload: { supplier_id: string; supplier_invoice_no: string; invoice_date: string; lines: { product_id: string; batch_no: string; expiry_date: string; mrp_paise: number; quantity_base: number; free_qty_base: number; purchase_rate_paise: number; gst_rate_basis_points: number }[] }) {
   return request<PurchaseInvoiceOut>("/purchases/invoices", { method: "POST", body: JSON.stringify(payload) }, token);
 }
-export function listPurchaseReturns(token: string) {
-  return request<PurchaseReturnOut[]>("/purchases/returns", {}, token);
+export function listPurchaseReturns(token: string, supplierId?: string) {
+  return request<PurchaseReturnOut[]>(`/purchases/returns${queryString({ supplier_id: supplierId })}`, {}, token);
 }
 export function postPurchaseReturn(token: string, payload: { invoice_id: string; return_date: string; reason: string; lines: { invoice_line_id: string; quantity_base: number }[] }) {
   return request<PurchaseReturnOut>("/purchases/returns", { method: "POST", body: JSON.stringify(payload) }, token);
@@ -393,9 +406,13 @@ export function postSaleReturn(token: string, payload: { request_key: string; in
 export function listSaleReturns(token: string) {
   return request<SaleReturnOut[]>("/sales/returns", {}, token);
 }
-export function listCustomers(token: string, search = "") {
-  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+export function listCustomers(token: string, search = "", includeInactive = false) {
+  const query = queryString({ search, include_inactive: includeInactive ? "true" : undefined });
   return request<CustomerOut[]>(`/customers${query}`, {}, token);
+}
+export type CustomerPaymentOut = { id: string; customer_id: string; amount_paise: number; received_on: string; mode: string; reference: string | null; note: string | null };
+export function listCustomerPayments(token: string, customerId: string) {
+  return request<CustomerPaymentOut[]>(`/customers/${customerId}/payments`, {}, token);
 }
 export function createCustomer(token: string, payload: { name: string; phone: string; credit_limit_paise: number }) {
   return request<CustomerOut>("/customers", { method: "POST", body: JSON.stringify(payload) }, token);
@@ -504,7 +521,27 @@ export function getStockValuation(token: string, filters: ReportFilters = {}) {
 export function getStaffSales(token: string, filters: ReportFilters = {}) {
   return request<StaffSalesRowOut[]>(`/reports/staff-sales${queryString(filters)}`, {}, token);
 }
-export async function exportReport(token: string, report: ReportName, format: ExportFormat, filters: ReportFilters = {}) {
+type NativeSaveApi = {
+  save_file?: (fileName: string, contentBase64: string) => Promise<string | null>;
+};
+
+declare global {
+  interface Window {
+    pywebview?: { api?: NativeSaveApi };
+  }
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export async function exportReport(token: string, report: ReportName, format: ExportFormat, filters: ReportFilters = {}): Promise<string | null> {
   const apiPrefix = import.meta.env.DEV ? "/api" : "";
   const query = queryString({ ...filters, format });
   const response = await fetch(`${apiPrefix}/reports/${report}/export${query}`, {
@@ -517,7 +554,12 @@ export async function exportReport(token: string, report: ReportName, format: Ex
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = disposition.match(/filename="?([^";]+)"?/i);
-  const fileName = match ? match[1] : `${report}.${format}`;
+  const fileName = match ? decodeURIComponent(match[1]) : `${report}.${format}`;
+  const nativeApi = window.pywebview?.api;
+  if (nativeApi?.save_file) {
+    const savedPath = await nativeApi.save_file(fileName, await blobToBase64(blob));
+    return savedPath ?? null;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -526,6 +568,7 @@ export async function exportReport(token: string, report: ReportName, format: Ex
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return null;
 }
 
 export function listBackups(token: string) { return request<BackupOut[]>("/backups", {}, token); }
@@ -553,4 +596,46 @@ export function getIntegrity(token: string) { return request<IntegrityOut>("/sys
 export function getDiagnostics(token: string) { return request<DiagnosticsOut>("/system/diagnostics", {}, token); }
 export function runJobs(token: string, runBackup: boolean) {
   return request<JobRunOut>("/jobs/run", { method: "POST", body: JSON.stringify({ run_backup: runBackup }) }, token);
+}
+export type PrinterQueueOut = { name: string; port_name: string; status_flags: number; status_text: string; is_default: boolean };
+export type PrinterStatusOut = { configured: boolean; printer_name: string; available: boolean; online: boolean; status_text: string; pending_jobs: number; message: string };
+export type PrinterSettingsOut = {
+  invoice_printer: string;
+  report_printer: string;
+  label_printer: string;
+  paper_width_mm: number;
+  chars_per_line: number;
+  auto_print: boolean;
+  copies: number;
+  cutter_enabled: boolean;
+  cut_mode: "partial" | "full";
+  code_page: "cp437" | "cp850" | "cp858" | "cp1252";
+  feed_lines: number;
+};
+export type PrinterSettingsUpdate = Partial<Pick<PrinterSettingsOut, "invoice_printer" | "paper_width_mm" | "chars_per_line" | "auto_print" | "copies" | "cutter_enabled" | "cut_mode" | "code_page" | "feed_lines">>;
+export type PrintJobOut = { id: string; invoice_id: string | null; invoice_no: string | null; windows_job_id: number | null; status: "submitted" | "failed"; attempt: number; copies: number; error_message: string | null; created_at: string };
+
+export function listPrinterQueues(token: string) {
+  return request<PrinterQueueOut[]>("/printer/queues", {}, token);
+}
+export function getPrinterStatus(token: string) {
+  return request<PrinterStatusOut>("/printer/status", {}, token);
+}
+export function getPrinterSettings(token: string) {
+  return request<PrinterSettingsOut>("/printer/settings", {}, token);
+}
+export function updatePrinterSettings(token: string, payload: PrinterSettingsUpdate) {
+  return request<PrinterSettingsOut>("/printer/settings", { method: "PUT", body: JSON.stringify(payload) }, token);
+}
+export function testPrint(token: string) {
+  return request<PrintJobOut>("/printer/test", { method: "POST" }, token);
+}
+export function printInvoice(token: string, invoiceId: string, payload: { copies?: number; request_key?: string } = {}) {
+  return request<PrintJobOut>(`/sales/invoices/${invoiceId}/print`, { method: "POST", body: JSON.stringify(payload) }, token);
+}
+export function getInvoicePrintJobs(token: string, invoiceId: string) {
+  return request<PrintJobOut[]>(`/sales/invoices/${invoiceId}/print-jobs`, {}, token);
+}
+export function listPrintJobs(token: string, limit = 20) {
+  return request<PrintJobOut[]>(`/printer/jobs?limit=${limit}`, {}, token);
 }

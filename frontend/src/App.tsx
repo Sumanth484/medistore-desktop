@@ -14,6 +14,7 @@ import Configuration from "./Configuration";
 import Settings from "./Settings";
 import Reports from "./Reports";
 import System from "./System";
+import type { ModuleKey, NavTarget } from "./navigation";
 
 const TOKEN_KEY = "medistore.sessionToken";
 const USER_KEY = "medistore.sessionUser";
@@ -45,8 +46,16 @@ function App() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
-  type ActiveModule = "home" | "admin" | "catalogue" | "purchases" | "billing" | "customers" | "cash" | "inventory" | "alerts" | "configuration" | "settings" | "reports" | "system";
-  const [activeModule, setActiveModule] = useState<ActiveModule>("home");
+  const [activeModule, setActiveModuleState] = useState<ModuleKey>("home");
+  const [navTarget, setNavTarget] = useState<{ module: ModuleKey; target: NavTarget; seq: number } | null>(null);
+  const setActiveModule = (module: ModuleKey) => {
+    setActiveModuleState(module);
+    setNavTarget(null);
+  };
+  const navigate = (module: ModuleKey, target: NavTarget = {}) => {
+    setActiveModuleState(module);
+    setNavTarget({ module, target, seq: Date.now() });
+  };
   const idleTimer = useRef<number | undefined>(undefined);
 
   const clearSession = () => {
@@ -113,6 +122,19 @@ function App() {
 
   const handleSetup = async (event: FormEvent) => {
     event.preventDefault();
+    const problems: string[] = [];
+    const name = setupName.trim();
+    const normalized = username.trim().toLowerCase();
+    if (!name) problems.push("Full name is required (1 to 100 characters).");
+    else if (name.length > 100) problems.push("Full name must be 100 characters or fewer.");
+    if (!/^[a-z0-9][a-z0-9._-]{2,49}$/.test(normalized)) {
+      problems.push(
+        "Username must be 3 to 50 characters. Use letters, digits, dot, dash or underscore. Start with a letter or digit.",
+      );
+    }
+    if (password.length < 8) problems.push("Password must have at least 8 characters.");
+    else if (password.length > 200) problems.push("Password must be 200 characters or fewer.");
+    if (problems.length) { setError(problems.join(" ")); return; }
     setError("");
     setSubmitting(true);
     try {
@@ -226,12 +248,12 @@ function App() {
   if (token && user) {
     return (
       <main className="min-h-screen bg-[#f3f5f2] font-[Aptos,sans-serif] text-[#17362b]">
-        <header className="flex min-h-16 items-center justify-between gap-4 border-b border-[#d9e0dc] bg-[#fbfcfa] px-6 py-2">
+        <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[#d9e0dc] bg-[#fbfcfa] px-4 py-2 sm:px-6">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#76877f]">Medistore</p>
             <p className="text-sm font-semibold">Local pharmacy workspace</p>
           </div>
-          <div className="flex max-w-[68vw] items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex w-full items-center gap-2 overflow-x-auto pb-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap md:w-auto md:max-w-[68vw]">
             <button type="button" onClick={() => setActiveModule("home")} className={`h-10 px-3 text-sm font-bold ${activeModule === "home" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Home</button>
             <button type="button" onClick={() => setActiveModule("alerts")} className={`h-10 px-3 text-sm font-bold ${activeModule === "alerts" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Alerts</button>
             {user.permissions.includes("sales.bill") && <button type="button" onClick={() => setActiveModule("billing")} className={`h-10 px-3 text-sm font-bold ${activeModule === "billing" ? "bg-[#1f7252] text-white" : "border border-[#bcc7c1] bg-white"}`}>Billing</button>}
@@ -271,31 +293,31 @@ function App() {
           </section>
         )}
         {activeModule === "system" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><System token={token} isAdmin={true} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><System token={token} isAdmin={true} /></section>
         ) : activeModule === "alerts" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Alerts token={token} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Alerts token={token} onNavigate={navigate} /></section>
         ) : activeModule === "reports" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Reports token={token} canViewCost={user.permissions.includes("reports.view_cost_and_profit")} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Reports token={token} canViewCost={user.permissions.includes("reports.view_cost_and_profit")} onNavigate={navigate} /></section>
         ) : activeModule === "settings" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Settings token={token} isAdmin={true} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Settings token={token} isAdmin={true} /></section>
         ) : activeModule === "configuration" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Configuration token={token} isAdmin={true} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Configuration token={token} isAdmin={true} /></section>
         ) : activeModule === "inventory" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Inventory token={token} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Inventory token={token} onNavigate={navigate} /></section>
         ) : activeModule === "cash" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Cash token={token} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Cash token={token} /></section>
         ) : activeModule === "billing" ? (
-          <section className="mx-auto max-w-7xl px-6 py-8"><Billing token={token} /></section>
+          <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8"><Billing token={token} nav={navTarget?.module === "billing" ? navTarget : null} onNavigate={navigate} /></section>
         ) : activeModule === "customers" ? (
-          <section className="mx-auto max-w-6xl px-6 py-8"><Customers token={token} /></section>
+          <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8"><Customers token={token} nav={navTarget?.module === "customers" ? navTarget : null} onNavigate={navigate} /></section>
         ) : activeModule === "catalogue" ? (
-          <section className="mx-auto max-w-6xl px-6 py-8"><Catalogue token={token} /></section>
+          <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8"><Catalogue token={token} nav={navTarget?.module === "catalogue" ? navTarget : null} onNavigate={navigate} /></section>
         ) : activeModule === "purchases" ? (
-          <section className="mx-auto max-w-6xl px-6 py-8"><Purchases token={token} /></section>
+          <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8"><Purchases token={token} nav={navTarget?.module === "purchases" ? navTarget : null} onNavigate={navigate} /></section>
         ) : activeModule === "admin" ? (
-          <section className="mx-auto max-w-6xl px-6 py-8"><Admin token={token} /></section>
+          <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8"><Admin token={token} /></section>
         ) : (
-          <section className="mx-auto max-w-6xl px-6 py-10">
+          <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#76877f]">{user.role}</p>
             <h1 className="mt-2 text-3xl font-semibold">Welcome, {user.full_name}</h1>
             <p className="mt-2 text-sm text-[#617068]">Choose a workspace to continue.</p>
@@ -344,20 +366,21 @@ function App() {
 
       <section className="grid place-items-center px-6 py-10">
         {setupMode ? (
-          <form onSubmit={handleSetup} className="w-full max-w-sm">
+          <form onSubmit={handleSetup} noValidate className="w-full max-w-sm">
             <div className="mb-8">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#76877f]">Medistore</p>
               <h2 className="mt-2 text-3xl font-semibold">Create owner account</h2>
               <p className="mt-2 text-sm text-[#617068]">This account is for the shop owner and is created only once.</p>
             </div>
             <label className="block text-sm font-semibold" htmlFor="setup-name">Full name</label>
-            <input id="setup-name" value={setupName} onChange={(event) => setSetupName(event.target.value)} required className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
+            <input id="setup-name" value={setupName} onChange={(event) => setSetupName(event.target.value)} className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
             <label className="mt-5 block text-sm font-semibold" htmlFor="username">Username</label>
-            <input id="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} autoComplete="username" className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
+            <input id="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
             <label className="mt-5 block text-sm font-semibold" htmlFor="password">Password</label>
-            <input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} autoComplete="new-password" className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
+            <input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" className="mt-2 h-12 w-full border border-[#bcc7c1] bg-white px-3 outline-none focus:border-[#1f7252]" />
+            <p className="mt-4 text-xs text-[#617068]">Full name: 1 to 100 characters. Username: 3 to 50 characters, letters, digits, dot, dash or underscore, start with a letter or digit. Password: at least 8 characters.</p>
             {error && <p role="alert" className="mt-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
-            <button type="submit" disabled={submitting || !setupName || !username || password.length < 8} className="mt-6 h-12 w-full bg-[#1f7252] text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "Creating account..." : "Create owner account"}</button>
+            <button type="submit" disabled={submitting} className="mt-6 h-12 w-full bg-[#1f7252] text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "Creating account..." : "Create owner account"}</button>
             <button type="button" onClick={() => { setSetupMode(false); setError(""); }} className="mt-3 h-10 w-full text-sm font-semibold text-[#617068]">Back to sign in</button>
           </form>
         ) : (

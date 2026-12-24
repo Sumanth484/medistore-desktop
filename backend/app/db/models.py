@@ -559,6 +559,38 @@ class SalePayment(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
 
 
+class PrintJob(Base):
+    """One receipt submission attempt to the Windows print spooler."""
+
+    __tablename__ = "print_job"
+    __table_args__ = (
+        CheckConstraint("status IN ('submitted', 'failed')", name="status_valid"),
+        CheckConstraint("attempt >= 1", name="attempt_positive"),
+        CheckConstraint("copies >= 1", name="copies_positive"),
+        UniqueConstraint("request_key", name="uq_print_job_request_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid7)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("sale_invoice.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    windows_job_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    copies: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    error_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, index=True
+    )
+
+
 class StockCount(Base):
     """Physical stock count for one rack, from draft to review to reconciliation."""
 

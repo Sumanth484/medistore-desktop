@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 
 import { ApiError, getAlerts, type AlertsOut, type ExpiryAlertOut, type NonMovingAlertOut } from "./api";
+import { SearchInput, matchesQuery } from "./ListFilters";
+import type { NavigateFn } from "./navigation";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function ExpiryTable({ rows, emptyText }: { rows: ExpiryAlertOut[]; emptyText: string }) {
+function ExpiryTable({ rows, emptyText, onOpen }: { rows: ExpiryAlertOut[]; emptyText: string; onOpen?: (batchNo: string) => void }) {
   return (
     <div className="overflow-x-auto border border-[#d9e0dc] bg-white">
       <table className="w-full text-left text-sm">
@@ -18,7 +20,7 @@ function ExpiryTable({ rows, emptyText }: { rows: ExpiryAlertOut[]; emptyText: s
             <tr><td colSpan={5} className="px-4 py-4 text-sm text-[#617068]">{emptyText}</td></tr>
           ) : rows.map((row) => (
             <tr key={row.batch_id} className="border-t border-[#e7ece9]">
-              <td className="px-4 py-3 font-bold">{row.product_name}</td>
+              <td className="px-4 py-3 font-bold">{onOpen ? <button type="button" onClick={() => onOpen(row.batch_no)} className="text-left underline-offset-2 hover:underline">{row.product_name}</button> : row.product_name}</td>
               <td className="px-4 py-3">{row.batch_no}</td>
               <td className="px-4 py-3">{row.expiry_date}</td>
               <td className="px-4 py-3">{row.qty_on_hand}</td>
@@ -31,7 +33,7 @@ function ExpiryTable({ rows, emptyText }: { rows: ExpiryAlertOut[]; emptyText: s
   );
 }
 
-function NonMovingTable({ rows }: { rows: NonMovingAlertOut[] }) {
+function NonMovingTable({ rows, onOpen }: { rows: NonMovingAlertOut[]; onOpen?: (batchNo: string) => void }) {
   return (
     <div className="overflow-x-auto border border-[#d9e0dc] bg-white">
       <table className="w-full text-left text-sm">
@@ -43,7 +45,7 @@ function NonMovingTable({ rows }: { rows: NonMovingAlertOut[] }) {
             <tr><td colSpan={6} className="px-4 py-4 text-sm text-[#617068]">No non-moving stock.</td></tr>
           ) : rows.map((row) => (
             <tr key={row.batch_id} className="border-t border-[#e7ece9]">
-              <td className="px-4 py-3 font-bold">{row.product_name}</td>
+              <td className="px-4 py-3 font-bold">{onOpen ? <button type="button" onClick={() => onOpen(row.batch_no)} className="text-left underline-offset-2 hover:underline">{row.product_name}</button> : row.product_name}</td>
               <td className="px-4 py-3">{row.batch_no}</td>
               <td className="px-4 py-3">{row.expiry_date}</td>
               <td className="px-4 py-3">{row.qty_on_hand}</td>
@@ -57,8 +59,9 @@ function NonMovingTable({ rows }: { rows: NonMovingAlertOut[] }) {
   );
 }
 
-export default function Alerts({ token }: { token: string }) {
+export default function Alerts({ token, onNavigate }: { token: string; onNavigate?: NavigateFn }) {
   const [asOf, setAsOf] = useState(todayIso());
+  const [search, setSearch] = useState("");
   const [alerts, setAlerts] = useState<AlertsOut | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -76,6 +79,15 @@ export default function Alerts({ token }: { token: string }) {
   };
 
   useEffect(() => { void load(asOf); }, [token, asOf]);
+
+  const searchRow = (values: (string | number | null | undefined)[]) => matchesQuery(search, values);
+  const lowStock = alerts ? alerts.low_stock.filter((row) => searchRow([row.product_name, row.total_qty_base])) : [];
+  const expired = alerts ? alerts.expired.filter((row) => searchRow([row.product_name, row.batch_no, row.expiry_date])) : [];
+  const expiring30 = alerts ? alerts.expiring_30.filter((row) => searchRow([row.product_name, row.batch_no, row.expiry_date])) : [];
+  const expiring60 = alerts ? alerts.expiring_60.filter((row) => searchRow([row.product_name, row.batch_no, row.expiry_date])) : [];
+  const expiring90 = alerts ? alerts.expiring_90.filter((row) => searchRow([row.product_name, row.batch_no, row.expiry_date])) : [];
+  const nonMoving = alerts ? alerts.non_moving.filter((row) => searchRow([row.product_name, row.batch_no, row.expiry_date, row.bucket])) : [];
+  const openBatch = (batchNo: string) => onNavigate?.("catalogue", { tab: "stock", search: batchNo });
 
   const cards = alerts ? [
     ["Low stock", alerts.low_stock.length],
@@ -98,6 +110,7 @@ export default function Alerts({ token }: { token: string }) {
         </label>
       </div>
       {error && <p role="alert" className="mb-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
+      <div className="mb-4"><SearchInput value={search} onChange={setSearch} placeholder="Search alerts by product or batch" /></div>
       {loading && !alerts && <p className="text-sm font-semibold text-[#617068]">Loading alerts...</p>}
 
       {alerts && (
@@ -120,11 +133,11 @@ export default function Alerts({ token }: { token: string }) {
                     <tr><th className="px-4 py-3">Product</th><th className="px-4 py-3">Sellable stock</th><th className="px-4 py-3">Threshold</th></tr>
                   </thead>
                   <tbody>
-                    {alerts.low_stock.length === 0 ? (
-                      <tr><td colSpan={3} className="px-4 py-4 text-sm text-[#617068]">No low-stock products.</td></tr>
-                    ) : alerts.low_stock.map((row) => (
+                    {lowStock.length === 0 ? (
+                      <tr><td colSpan={3} className="px-4 py-4 text-sm text-[#617068]">No low-stock products match this search.</td></tr>
+                    ) : lowStock.map((row) => (
                       <tr key={row.product_id} className="border-t border-[#e7ece9]">
-                        <td className="px-4 py-3 font-bold">{row.product_name}</td>
+                        <td className="px-4 py-3 font-bold">{onNavigate ? <button type="button" onClick={() => onNavigate("catalogue", { tab: "stock", search: row.product_name })} className="text-left underline-offset-2 hover:underline">{row.product_name}</button> : row.product_name}</td>
                         <td className="px-4 py-3">{row.total_qty_base}</td>
                         <td className="px-4 py-3">{row.threshold_base}</td>
                       </tr>
@@ -135,23 +148,23 @@ export default function Alerts({ token }: { token: string }) {
             </article>
             <article>
               <h2 className="mb-3 font-bold">Expired stock</h2>
-              <ExpiryTable rows={alerts.expired} emptyText="No expired stock." />
+              <ExpiryTable rows={expired} emptyText="No expired stock." onOpen={openBatch} />
             </article>
             <article>
               <h2 className="mb-3 font-bold">Expiring in 30 days</h2>
-              <ExpiryTable rows={alerts.expiring_30} emptyText="No batches in this window." />
+              <ExpiryTable rows={expiring30} emptyText="No batches in this window." onOpen={openBatch} />
             </article>
             <article>
               <h2 className="mb-3 font-bold">Expiring in 31-60 days</h2>
-              <ExpiryTable rows={alerts.expiring_60} emptyText="No batches in this window." />
+              <ExpiryTable rows={expiring60} emptyText="No batches in this window." onOpen={openBatch} />
             </article>
             <article>
               <h2 className="mb-3 font-bold">Expiring in 61-90 days</h2>
-              <ExpiryTable rows={alerts.expiring_90} emptyText="No batches in this window." />
+              <ExpiryTable rows={expiring90} emptyText="No batches in this window." onOpen={openBatch} />
             </article>
             <article>
               <h2 className="mb-3 font-bold">Non-moving stock</h2>
-              <NonMovingTable rows={alerts.non_moving} />
+              <NonMovingTable rows={nonMoving} onOpen={openBatch} />
             </article>
           </div>
         </>

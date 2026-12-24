@@ -48,8 +48,8 @@ webhook, renewal, grace period or plan quota: it is not implemented.
 | Catalogue management (`catalogue.manage`) | yes | yes | yes | no | yes | `app/api/catalogue.py` (`CatalogueUser`) |
 | Cost and profit reports (`reports.view_cost_and_profit`) | yes | yes | no | no | no | `app/api/reports.py` (`CostUser`, export check) |
 | Admin: users, roles, audit, settings, rates, licence, backups, system (`admin.users_licence_restore`) | yes | no | no | no | no | `app/api/users.py`, `roles.py`, `audit.py`, `settings.py`, `tax_rates.py`, `number_series.py`, `backups.py`, `system.py` |
-| Schedule H1/X patient and prescriber rules | all roles when selling | same | same | same | n/a | `app/domain/billing.py:_finalise_invoice` |
-| Cashier scheduled sale needs a supervisor | n/a | n/a | n/a | yes (another user with `sales.sell_scheduled` and password) | n/a | `app/domain/billing.py:_check_supervisor` |
+| Schedule H1/X patient name rule | all roles when selling | same | same | same | n/a | `app/domain/billing.py:_finalise_invoice` |
+| Cashier scheduled sale with optional supervisor | n/a | n/a | n/a | optional (another user with `sales.sell_scheduled` and password) | n/a | `app/domain/billing.py:_check_supervisor` |
 
 Notes:
 

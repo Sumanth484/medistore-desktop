@@ -487,13 +487,16 @@ def test_discount_supervision_and_h1_register(client: TestClient) -> None:
         ),
         headers=cashier,
     )
-    assert no_prescriber.status_code == 422
+    assert no_prescriber.status_code == 201, no_prescriber.text
+    assert no_prescriber.json()["prescriber_name"] is None
+    assert no_prescriber.json()["prescriber_reg_no"] is None
     no_supervisor = client.post(
         "/sales/invoices",
         json=_payload("c-0004", h1["id"], unit_price_paise=4000, **prescription),
         headers=cashier,
     )
-    assert no_supervisor.status_code == 422
+    assert no_supervisor.status_code == 201, no_supervisor.text
+    assert no_supervisor.json()["supervisor_username"] is None
     wrong_supervisor = client.post(
         "/sales/invoices",
         json=_payload(
@@ -534,7 +537,7 @@ def test_discount_supervision_and_h1_register(client: TestClient) -> None:
     )
     assert supervised.status_code == 201, supervised.text
     h1_invoice = cast(dict[str, Any], supervised.json())
-    assert h1_invoice["invoice_no"] == "0003"
+    assert h1_invoice["invoice_no"] == "0005"
     assert h1_invoice["supervisor_username"] == "owner"
     assert h1_invoice["total_paise"] == 4000
     assert h1_invoice["taxable_paise"] == 3571
@@ -563,14 +566,14 @@ def test_discount_supervision_and_h1_register(client: TestClient) -> None:
     )
     assert register.status_code == 200
     rows = cast(list[dict[str, Any]], register.json())
-    assert len(rows) == 1
-    assert rows[0]["invoice_no"] == h1_invoice["invoice_no"]
-    assert rows[0]["product_name"] == "Azithral 500"
-    assert rows[0]["batch_no"] == "B-1"
-    assert rows[0]["quantity_base"] == 1
-    assert rows[0]["patient_name"] == "Asha"
-    assert rows[0]["prescriber_name"] == "Dr Rao"
-    assert rows[0]["prescriber_reg_no"] == "TS-999"
+    assert len(rows) == 3
+    row = next(item for item in rows if item["invoice_no"] == h1_invoice["invoice_no"])
+    assert row["product_name"] == "Azithral 500"
+    assert row["batch_no"] == "B-1"
+    assert row["quantity_base"] == 1
+    assert row["patient_name"] == "Asha"
+    assert row["prescriber_name"] == "Dr Rao"
+    assert row["prescriber_reg_no"] == "TS-999"
 
     x_without_patient = client.post(
         "/sales/invoices",

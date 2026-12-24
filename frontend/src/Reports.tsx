@@ -19,6 +19,8 @@ import {
   type StaffSalesRowOut,
   type StockValuationOut,
 } from "./api";
+import { SearchInput, matchesQuery } from "./ListFilters";
+import type { NavigateFn } from "./navigation";
 
 type ReportKey = "sales" | "purchases" | "gst" | "profit" | "valuation" | "staff";
 
@@ -50,8 +52,9 @@ function StatCards({ items }: { items: [string, string][] }) {
   );
 }
 
-export default function Reports({ token, canViewCost }: { token: string; canViewCost: boolean }) {
+export default function Reports({ token, canViewCost, onNavigate }: { token: string; canViewCost: boolean; onNavigate?: NavigateFn }) {
   const [report, setReport] = useState<ReportKey>("sales");
+  const [rowSearch, setRowSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [sales, setSales] = useState<SalesSummaryOut | null>(null);
@@ -61,6 +64,7 @@ export default function Reports({ token, canViewCost }: { token: string; canView
   const [valuation, setValuation] = useState<StockValuationOut | null>(null);
   const [staff, setStaff] = useState<StaffSalesRowOut[]>([]);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
   const [exporting, setExporting] = useState<ExportFormat | "">("");
   const [loading, setLoading] = useState(false);
 
@@ -93,8 +97,10 @@ export default function Reports({ token, canViewCost }: { token: string; canView
   const handleExport = async (format: ExportFormat) => {
     setExporting(format);
     setError("");
+    setSaved("");
     try {
-      await exportReport(token, activeTab.endpoint, format, filters);
+      const savedPath = await exportReport(token, activeTab.endpoint, format, filters);
+      if (savedPath) setSaved(`Report saved to: ${savedPath}`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.detail : "Unable to export report");
     } finally {
@@ -103,6 +109,10 @@ export default function Reports({ token, canViewCost }: { token: string; canView
   };
 
   const visibleTabs = REPORT_TABS.filter((item) => !item.costOnly || canViewCost);
+  const filteredValuationRows = valuation ? valuation.rows.filter((row) => matchesQuery(rowSearch, [
+    row.product_name, row.batch_no, row.expiry_date, row.qty_on_hand, row.purchase_rate_paise / 100,
+  ])) : [];
+  const filteredStaff = staff.filter((row) => matchesQuery(rowSearch, [row.username, row.invoice_count, row.total_paise / 100]));
 
   return (
     <section>
@@ -133,10 +143,14 @@ export default function Reports({ token, canViewCost }: { token: string; canView
       </div>
 
       {error && <p role="alert" className="mb-4 border-l-4 border-[#a33a32] bg-[#fff5f3] px-3 py-2 text-sm font-semibold text-[#7d3029]">{error}</p>}
+      {saved && <p role="status" className="mb-4 border-l-4 border-[#1f7252] bg-[#eef7f1] px-3 py-2 text-sm font-semibold text-[#17362b]">{saved}</p>}
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[#617068]">{loading ? "Loading..." : `Showing ${activeTab.label.toLowerCase()} report${fromDate || toDate ? ` for ${fromDate || "start"} to ${toDate || "today"}` : " for all dates"}.`}</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          {(report === "valuation" || report === "staff") && (
+            <SearchInput value={rowSearch} onChange={setRowSearch} placeholder={report === "valuation" ? "Search product, batch or expiry" : "Search staff or total"} />
+          )}
           {(["csv", "xlsx", "pdf"] as const).map((format) => (
             <button key={format} type="button" disabled={exporting !== ""} onClick={() => handleExport(format)} className="h-9 border border-[#bcc7c1] bg-white px-3 text-sm font-bold hover:border-[#1f7252] disabled:cursor-not-allowed disabled:opacity-50">
               {exporting === format ? "Exporting..." : EXPORT_LABELS[format]}
@@ -260,11 +274,11 @@ export default function Reports({ token, canViewCost }: { token: string; canView
               <tr><th className="px-4 py-3">Product</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Expiry</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Cost / unit</th><th className="px-4 py-3">Value</th><th className="px-4 py-3">Status</th></tr>
             </thead>
             <tbody>
-              {valuation.rows.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-4 text-sm text-[#617068]">No stock on hand.</td></tr>
-              ) : valuation.rows.map((row) => (
+              {filteredValuationRows.length === 0 ? (
+                <tr><td colSpan={7} className="px-4 py-4 text-sm text-[#617068]">{valuation.rows.length === 0 ? "No stock on hand." : "No stock rows match this search."}</td></tr>
+              ) : filteredValuationRows.map((row) => (
                 <tr key={row.batch_id} className="border-t border-[#e7ece9]">
-                  <td className="px-4 py-3 font-bold">{row.product_name}</td>
+                  <td className="px-4 py-3 font-bold">{onNavigate ? <button type="button" onClick={() => onNavigate("catalogue", { tab: "stock", search: row.batch_no })} className="text-left underline-offset-2 hover:underline">{row.product_name}</button> : row.product_name}</td>
                   <td className="px-4 py-3">{row.batch_no}</td>
                   <td className="px-4 py-3">{row.expiry_date}</td>
                   <td className="px-4 py-3">{row.qty_on_hand}</td>
@@ -285,9 +299,9 @@ export default function Reports({ token, canViewCost }: { token: string; canView
               <tr><th className="px-4 py-3">Staff</th><th className="px-4 py-3">Invoices</th><th className="px-4 py-3">Gross</th><th className="px-4 py-3">Discount</th><th className="px-4 py-3">Taxable</th><th className="px-4 py-3">Tax</th><th className="px-4 py-3">Total</th><th className="px-4 py-3">Credit</th></tr>
             </thead>
             <tbody>
-              {staff.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-4 text-sm text-[#617068]">No finalised bills in this period.</td></tr>
-              ) : staff.map((row) => (
+              {filteredStaff.length === 0 ? (
+                <tr><td colSpan={8} className="px-4 py-4 text-sm text-[#617068]">{staff.length === 0 ? "No finalised bills in this period." : "No staff rows match this search."}</td></tr>
+              ) : filteredStaff.map((row) => (
                 <tr key={row.user_id ?? "unknown"} className="border-t border-[#e7ece9]">
                   <td className="px-4 py-3 font-bold">{row.username}</td>
                   <td className="px-4 py-3">{row.invoice_count}</td>

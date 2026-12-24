@@ -6,6 +6,8 @@ pywebview window. Stops the backend when the window closes.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import http.client
 import os
 import socket
@@ -189,6 +191,30 @@ def wait_for_backend(process: subprocess.Popen[bytes], port: int) -> None:
     raise TimeoutError(message)
 
 
+class NativeApi:
+    """Native actions for the web UI, exposed as window.pywebview.api."""
+
+    def save_file(self, filename: str, content_base64: str) -> str | None:
+        """Ask for a save location and write the decoded file there."""
+        if not webview.windows:
+            raise RuntimeError("No application window is open.")
+        window = webview.windows[0]
+        safe_name = Path(filename).name or "download.bin"
+        try:
+            content = base64.b64decode(content_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("File content is not valid base64.") from exc
+        selected = window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            save_filename=safe_name,
+        )
+        if not selected:
+            return None
+        target = selected if isinstance(selected, str) else selected[0]
+        Path(target).write_bytes(content)
+        return target
+
+
 def stop_backend(process: subprocess.Popen[bytes]) -> None:
     """Stop the backend process if it is still running."""
     if process.poll() is not None:
@@ -218,6 +244,7 @@ def main() -> int:
             width=WINDOW_SIZE[0],
             height=WINDOW_SIZE[1],
             min_size=WINDOW_MIN_SIZE,
+            js_api=NativeApi(),
         )
         webview.start()
     finally:

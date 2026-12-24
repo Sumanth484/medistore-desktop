@@ -43,3 +43,19 @@ class SessionLockedError(DomainError):
 
 class PermissionDeniedError(DomainError):
     """The signed-in user does not hold the needed permission."""
+
+
+class PrinterNotConfiguredError(DomainError):
+    """No invoice printer queue is selected in settings."""
+
+
+class PrinterQueueUnavailableError(DomainError):
+    """The configured Windows printer queue cannot be used."""
+
+
+class PrinterOfflineError(DomainError):
+    """The printer reports a state that stops printing."""
+
+
+class PrintSubmissionError(DomainError):
+    """Windows spooler did not accept the print job."""

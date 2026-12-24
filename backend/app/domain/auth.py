@@ -16,8 +16,8 @@ from app.audit.service import (
     ACTION_LOGIN_FAILED,
     ACTION_LOGOUT,
     ACTION_OWNER_CREATED,
-    ACTION_PASSWORD_RESET,
     ACTION_PASSWORD_CHANGED,
+    ACTION_PASSWORD_RESET,
     ACTION_ROLE_PERMISSIONS_UPDATED,
     ACTION_SESSION_UNLOCKED,
     ACTION_USER_CREATED,
@@ -213,7 +213,11 @@ def create_user(
     must_change_password: bool = True,
     actor: Actor | None = None,
 ) -> User:
-    """Owner creates a staff account."""
+    """Owner creates a staff account. Only one Owner account is allowed per shop."""
+    if role_name == OWNER_ROLE:
+        raise InvalidInputError(
+            "Only one Owner account is allowed. Choose Manager, Pharmacist, Cashier or Inventory."
+        )
     with immediate_transaction(session):
         user = _insert_user(
             session,
@@ -284,6 +288,8 @@ def update_user(
         new_role: Role | None = None
         if role_name is not None:
             new_role = _role_by_name(session, role_name)
+            if new_role.name == OWNER_ROLE and current_role_name != OWNER_ROLE:
+                raise InvalidInputError("Only one Owner account is allowed.")
         resulting_active = user.is_active if is_active is None else is_active
         resulting_role_name = role_name if role_name is not None else current_role_name
         will_be_active_owner = resulting_active and resulting_role_name == OWNER_ROLE

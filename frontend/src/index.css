@@ -1,1 +1,56 @@
 @import "tailwindcss";
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Text stays copyable on every screen. */
+  body,
+  main,
+  section,
+  article,
+  header,
+  aside,
+  div,
+  span,
+  p,
+  h1,
+  h2,
+  h3,
+  label,
+  td,
+  th,
+  li,
+  button {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* Every enabled button shows a pointer and a hover highlight. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:not(:disabled):hover,
+  [role="button"]:not([aria-disabled="true"]):hover {
+    filter: brightness(0.94);
+    box-shadow: 0 0 0 2px rgba(31, 114, 82, 0.28);
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    filter: brightness(0.88);
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  select,
+  input,
+  textarea {
+    max-width: 100%;
+  }
+}

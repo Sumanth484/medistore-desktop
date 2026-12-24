@@ -71,7 +71,7 @@ export default function Diagnostics({ token }: { token: string }) {
           </div>
 
           <div className="mt-5 grid gap-5 xl:grid-cols-2">
-            <article className="border border-[#d9e0dc] bg-white">
+            <article className="overflow-x-auto border border-[#d9e0dc] bg-white">
               <div className="border-b border-[#d9e0dc] px-4 py-3 font-bold">Row counts</div>
               <table className="w-full text-left text-sm">
                 <tbody>
